@@ -47,6 +47,47 @@ import laion_clap
 from clap_module.factory import load_state_dict
 from transformers import RobertaTokenizer, RobertaModel
 
+# ── FIX: monkey-patch broken data.py and hook.py ──
+# Original mova_eval's laion_clap.training.data.get_audio_features was simplified
+# and is broken. We replace it with the original working version from the reference
+# evaluation codebase. We also monkey-patch CLAP_Module.get_audio_embedding_from_data
+# because hook.py imports get_audio_features locally, so module-level patching alone
+# doesn't affect it.
+import laion_clap.training.data as _data_mod
+import laion_clap.hook as _hook_mod
+from data_fix import get_audio_features as _fixed_get_audio_features
+from data_fix import int16_to_float32 as _fixed_int16_to_float32
+from data_fix import float32_to_int16 as _fixed_float32_to_int16
+
+# Patch module-level references
+_data_mod.get_audio_features = _fixed_get_audio_features
+_hook_mod.get_audio_features = _fixed_get_audio_features
+
+# Patch the method on the class so instances use the fixed version
+def _fixed_get_audio_embedding_from_data(self, x, use_tensor=False):
+    self.model.eval()
+    audio_input = []
+    for audio_waveform in x:
+        if not use_tensor:
+            audio_waveform = _fixed_int16_to_float32(_fixed_float32_to_int16(audio_waveform))
+            audio_waveform = torch.from_numpy(audio_waveform).float()
+        temp_dict = {}
+        temp_dict = _fixed_get_audio_features(
+            temp_dict, audio_waveform, 480000,
+            data_truncating='fusion' if self.enable_fusion else 'rand_trunc',
+            data_filling='repeatpad',
+            audio_cfg=self.model_cfg['audio_cfg'],
+            require_grad=audio_waveform.requires_grad
+        )
+        audio_input.append(temp_dict)
+    audio_embed = self.model.get_audio_embedding(audio_input)
+    if not use_tensor:
+        audio_embed = audio_embed.detach().cpu().numpy()
+    return audio_embed
+
+laion_clap.CLAP_Module.get_audio_embedding_from_data = _fixed_get_audio_embedding_from_data
+# ── END FIX ──
+
 
 torch.serialization.add_safe_globals([np.core.multiarray.scalar])
 
@@ -244,7 +285,7 @@ def evaluate_directory(
         except Exception as e:
             print(f"[WARN] IS calculation failed for {fname}: {e}")
 
-        # CLAP
+        # CLAP — use same audio (44100Hz) as IS, matching original evaluation code
         if compute_clap and filename_key in prompts:
             try:
                 prompt = prompts[filename_key]
