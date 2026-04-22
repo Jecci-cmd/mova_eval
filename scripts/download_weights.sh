@@ -93,16 +93,32 @@ if [ "$DOWNLOAD_AV_QUALITY" -eq 1 ]; then
     WEIGHTS_DIR="$REPO_ROOT/metrics/av_quality/weights"
     mkdir -p "$WEIGHTS_DIR"
 
-    # Synchformer weights
+    # Synchformer weights (download from official a3s.fi, then extract state_dict)
     SYNC_FILE="$WEIGHTS_DIR/synchformer_state_dict.pth"
     if [ ! -f "$SYNC_FILE" ]; then
-        echo "Downloading Synchformer weights..."
-        wget -q "https://github.com/v-iashin/Synchformer/releases/download/v1.0/synchformer_state_dict.pth" \
-            -O "$SYNC_FILE" 2>/dev/null || {
-            echo "  Direct download failed. Please download manually from:"
-            echo "  https://github.com/v-iashin/Synchformer"
-            echo "  Place at: $SYNC_FILE"
-        }
+        echo "Downloading Synchformer checkpoint (AudioSet-trained, from a3s.fi)..."
+        SYNC_RAW="$WEIGHTS_DIR/24-01-04T16-39-21.pt"
+        if [ ! -f "$SYNC_RAW" ]; then
+            wget -q "https://a3s.fi/swift/v1/AUTH_a235c0f452d648828f745589cde1219a/sync/sync_models/24-01-04T16-39-21/24-01-04T16-39-21.pt" \
+                -O "$SYNC_RAW" || {
+                echo "  Download failed. Please download manually from:"
+                echo "  https://github.com/v-iashin/Synchformer"
+                echo "  and convert to synchformer_state_dict.pth (see README)"
+                rm -f "$SYNC_RAW"
+            }
+        fi
+        if [ -f "$SYNC_RAW" ]; then
+            echo "Converting checkpoint to state_dict format..."
+            python3 -c "
+import torch
+ckpt = torch.load('$SYNC_RAW', map_location='cpu', weights_only=False)
+sd = ckpt['state_dict']
+# Strip 'module.' prefix from DataParallel keys
+clean_sd = {k.replace('module.', '', 1): v for k, v in sd.items()}
+torch.save(clean_sd, '$SYNC_FILE')
+print('Converted and saved to $SYNC_FILE')
+" && rm -f "$SYNC_RAW" || echo "  Conversion failed. Please convert manually."
+        fi
     else
         echo "Synchformer weights already exist: $SYNC_FILE"
     fi

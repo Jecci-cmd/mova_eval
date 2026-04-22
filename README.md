@@ -72,10 +72,10 @@ bash scripts/download_weights.sh --lip_sync_only
 ```
 
 Weights that need manual download (if auto-download fails):
-- **Synchformer** weights → `metrics/av_quality/weights/synchformer_state_dict.pth`
 - **PANNs Cnn14** → `metrics/audio_is_clap/pann_home/Cnn14_mAP=0.431.pth`
 
 Weights auto-downloaded by the script:
+- **Synchformer** (AudioSet-trained) → `metrics/av_quality/weights/synchformer_state_dict.pth` (from [a3s.fi](https://github.com/v-iashin/Synchformer), auto-converted to state_dict format)
 - **VideoReward** checkpoint → `metrics/video_reward/checkpoints/` (from [KlingTeam/VideoReward](https://huggingface.co/KlingTeam/VideoReward))
 - **LAION-CLAP** → `metrics/audio_is_clap/clap_ckpt/630k-audioset-fusion-best.pt` (from [Siyanl/clap-630k-audioset-fusion-best](https://huggingface.co/Siyanl/clap-630k-audioset-fusion-best))
 - **SyncNet v2** → `models/wav2lip/evaluation/syncnet_python/data/syncnet_v2.model`
