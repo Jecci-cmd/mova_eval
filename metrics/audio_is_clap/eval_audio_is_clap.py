@@ -126,7 +126,10 @@ def float32_to_int16(x: np.ndarray) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 def clap_single_score(model, text_emb: torch.Tensor, audio: np.ndarray, sr: int = 48000) -> float:
-    """Compute CLAP cosine similarity between a single audio clip and a text embedding."""
+    """Compute CLAP cosine similarity between a single audio clip and a text embedding.
+
+    *audio* should be at *sr* Hz (default 48000, matching CLAP training).
+    """
     audio = pyln.normalize.peak(audio, -1.0)
     audio = audio.reshape(1, -1)
     audio = torch.from_numpy(int16_to_float32(float32_to_int16(audio))).float().to(device)
@@ -268,9 +271,9 @@ def evaluate_directory(
         fname = os.path.basename(video_path)
         filename_key = os.path.splitext(fname)[0]
 
-        # Extract audio
+        # Extract audio for IS (PANNs requires 32kHz)
         try:
-            audio = extract_audio_from_video_memory(video_path, target_sr=sr)
+            audio_is = extract_audio_from_video_memory(video_path, target_sr=sr)
         except Exception as e:
             print(f"[WARN] Failed to extract audio from {fname}: {e}")
             continue
@@ -279,18 +282,23 @@ def evaluate_directory(
 
         # IS
         try:
-            wav_tensor = torch.tensor(audio, dtype=torch.float32).unsqueeze(0).to(device)
+            wav_tensor = torch.tensor(audio_is, dtype=torch.float32).unsqueeze(0).to(device)
             prob = is_model(wav_tensor).squeeze().detach().cpu().numpy()
             all_is_preds.append(prob)
         except Exception as e:
             print(f"[WARN] IS calculation failed for {fname}: {e}")
 
-        # CLAP — use same audio (44100Hz) as IS, matching original evaluation code
+        # CLAP — requires 48kHz audio (CLAP model is trained at 48kHz)
+        CLAP_SR = 48000
         if compute_clap and filename_key in prompts:
             try:
+                if sr != CLAP_SR:
+                    audio_clap = extract_audio_from_video_memory(video_path, target_sr=CLAP_SR)
+                else:
+                    audio_clap = audio_is
                 prompt = prompts[filename_key]
                 text_emb = text_embs[prompt]
-                clap_val = clap_single_score(clap_model, text_emb, audio, sr)
+                clap_val = clap_single_score(clap_model, text_emb, audio_clap, CLAP_SR)
                 result["CLAP"] = float(clap_val)
                 clap_scores.append(clap_val)
             except Exception as e:
@@ -311,6 +319,10 @@ def evaluate_directory(
     else:
         all_is_array = np.vstack(all_is_preds)
         is_score = float(calculate_inception_score(all_is_array))
+
+    # Write IS into per-video results (for backward compatibility with compare scripts)
+    for key in per_video_results:
+        per_video_results[key]["IS"] = is_score
 
     clap_mean = float(np.mean(clap_scores)) if clap_scores else None
 
