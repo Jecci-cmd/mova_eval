@@ -323,6 +323,10 @@ def evaluate_directory(
     # Write IS into per-video results (for backward compatibility with compare scripts)
     for key in per_video_results:
         per_video_results[key]["IS"] = is_score
+        # Re-write per-video JSON with IS included
+        out_json = os.path.join(input_dir, f"{key}_eval_audio_score.json")
+        with open(out_json, 'w', encoding='utf-8') as f:
+            json.dump(per_video_results[key], f, ensure_ascii=False, indent=4)
 
     clap_mean = float(np.mean(clap_scores)) if clap_scores else None
 

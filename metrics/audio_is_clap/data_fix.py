@@ -54,12 +54,17 @@ def get_audio_features(
     *mel* is the raw waveform (1D tensor). This function handles padding/truncation
     and mel spectrogram computation, setting "mel_fusion", "longer", and "waveform"
     keys in the features dict.
+
+    A fixed random seed (42) is used for deterministic chunk selection in fusion
+    mode, ensuring reproducible CLAP scores across runs.
     """
     audio_data = mel.to(torch.float32)
     _get = lambda key, default: audio_cfg.get(key, default) if isinstance(audio_cfg, dict) else getattr(audio_cfg, key, default)
 
     grad_fn = torch.no_grad if not require_grad else lambda: torch.enable_grad()
     with grad_fn():
+        # Fixed seed for deterministic chunk selection in fusion mode
+        rng = np.random.RandomState(42)
         if len(audio_data) > max_len:
             if data_truncating == "rand_trunc":
                 longer = torch.tensor([True])
@@ -78,9 +83,9 @@ def get_audio_features(
                         ranges[1] = [0]
                     if len(ranges[2]) == 0:
                         ranges[2] = [0]
-                    idx_front = np.random.choice(ranges[0])
-                    idx_middle = np.random.choice(ranges[1])
-                    idx_back = np.random.choice(ranges[2])
+                    idx_front = rng.choice(ranges[0])
+                    idx_middle = rng.choice(ranges[1])
+                    idx_back = rng.choice(ranges[2])
                     mel_chunk_front = mel_spec[idx_front:idx_front + chunk_frames, :]
                     mel_chunk_middle = mel_spec[idx_middle:idx_middle + chunk_frames, :]
                     mel_chunk_back = mel_spec[idx_back:idx_back + chunk_frames, :]
@@ -91,7 +96,7 @@ def get_audio_features(
             else:
                 raise NotImplementedError(f"data_truncating {data_truncating} not implemented")
             overflow = len(audio_data) - max_len
-            idx = np.random.randint(0, overflow + 1)
+            idx = rng.randint(0, overflow + 1)
             audio_data = audio_data[idx: idx + max_len]
         else:
             if len(audio_data) < max_len:
