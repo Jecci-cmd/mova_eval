@@ -126,7 +126,7 @@ def _match_by_filename_text(
     return prompts
 
 
-def _match_videos_to_items(video_dir: str, meta_dict: dict) -> Dict[str, str]:
+def _match_videos_to_items(video_dir: str, meta_dict: dict, prompt_field: str = 'video_prompt') -> Dict[str, str]:
     """Match video files in video_dir to items in the nested meta_dict.
 
     Strategy:
@@ -145,7 +145,7 @@ def _match_videos_to_items(video_dir: str, meta_dict: dict) -> Dict[str, str]:
         for item_id, item_data in items.items():
             if not isinstance(item_data, dict):
                 continue
-            prompt = item_data.get('prompt', item_data.get('video_prompt', ''))
+            prompt = item_data.get(prompt_field, '') or item_data.get('video_prompt', '') or item_data.get('prompt', '')
             if prompt:
                 all_items.append((category, item_id, prompt))
 
@@ -170,17 +170,20 @@ def _match_videos_to_items(video_dir: str, meta_dict: dict) -> Dict[str, str]:
     return prompts
 
 
-def convert_from_prompt_meta_json(meta_path: str, video_dir: Optional[str] = None) -> Dict[str, str]:
+def convert_from_prompt_meta_json(meta_path: str, video_dir: Optional[str] = None, prompt_field: str = 'video_prompt') -> Dict[str, str]:
     """Convert nested prompt_meta_json to flat prompts.json.
 
     If video_dir is provided, matches video files to prompt items.
     If not, creates a flat dict using "category/item_id" as keys.
+
+    prompt_field: which field to extract from each item (default: 'video_prompt',
+    falls back to 'prompt' if the field is missing).
     """
     with open(meta_path, 'r', encoding='utf-8') as f:
         meta_dict = json.load(f)
 
     if video_dir and os.path.isdir(video_dir):
-        return _match_videos_to_items(video_dir, meta_dict)
+        return _match_videos_to_items(video_dir, meta_dict, prompt_field)
 
     # No video directory: create flat dict with category/item_id keys
     prompts = {}
@@ -190,7 +193,7 @@ def convert_from_prompt_meta_json(meta_path: str, video_dir: Optional[str] = Non
         for item_id, item_data in items.items():
             if not isinstance(item_data, dict):
                 continue
-            prompt = item_data.get('prompt', item_data.get('video_prompt', ''))
+            prompt = item_data.get(prompt_field, '') or item_data.get('video_prompt', '') or item_data.get('prompt', '')
             if prompt:
                 key = f"{category}/{item_id}"
                 prompts[key] = prompt
@@ -224,11 +227,16 @@ def main():
         '--output', '-o', type=str, default=None,
         help='Output path for prompts.json (default: <video_dir>/prompts.json or stdout)'
     )
+    parser.add_argument(
+        '--prompt_field', type=str, default='video_prompt',
+        help='Field to extract from each item in prompt_meta_json (default: video_prompt). '
+             'Falls back to "prompt" if the specified field is missing.'
+    )
 
     args = parser.parse_args()
 
     if args.prompt_meta_json:
-        prompts = convert_from_prompt_meta_json(args.prompt_meta_json, args.video_dir)
+        prompts = convert_from_prompt_meta_json(args.prompt_meta_json, args.video_dir, args.prompt_field)
     elif args.generation_state:
         prompts = convert_from_generation_state(args.generation_state)
     elif args.flat_prompts:
