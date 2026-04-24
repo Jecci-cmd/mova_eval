@@ -4,7 +4,7 @@ Convert prompt metadata files to the flat prompts.json format expected by MOVA e
 
 Supports three input formats:
   1. Nested prompt_meta_json ({category: {item_id: {prompt: "..."}}})
-     - Matches video files by prompt text embedded in filenames
+     - Matches video files by meta_id prefix in filenames (same logic as original code)
   2. generation_state.json ({jobs: [{file_path: "...", prompt: "..."}]})
   3. Flat JSON that is already in the correct format
 
@@ -47,137 +47,58 @@ def convert_from_generation_state(gs_path: str) -> Dict[str, str]:
     return prompts
 
 
-def _normalize_text(text: str) -> str:
-    """Normalize text for comparison: lowercase, replace non-alphanumeric with underscores, collapse."""
-    text = text.lower()
-    text = re.sub(r'[^a-z0-9]', '_', text)
-    text = re.sub(r'_+', '_', text).strip('_')
-    return text
-
-
-def _extract_prompt_from_filename(stem: str) -> str:
-    """Extract the prompt text portion from a video filename stem.
-
-    Handles patterns:
-    - 00000000_video_In_a_bright_classroom_a_woman__step105000_seed55
-    - clip_HASH_video_In_a_bright_classroom_step105000_seed55
-    - simple_video_name  (fallback)
-    """
-    # Remove step and seed suffix: _stepNNNN_seedNN
-    text = re.sub(r'_step\d+_seed\d+.*$', '', stem)
-    # Remove numeric prefix: 00000000_video_ or clip_HASH_video_
-    text = re.sub(r'^\d+_video_', '', text)
-    text = re.sub(r'^clip_\w+_video_', '', text)
-    # Remove trailing underscores
-    text = text.strip('_')
-    return text
-
-
-def _match_by_filename_text(
-    video_files: List[str],
-    all_items: List[Tuple[str, str, str]],
-) -> Dict[str, str]:
-    """Match video files to prompt items by comparing text in filenames to prompt text.
-
-    Returns a dict mapping video stem to prompt text.
-    """
-    # Build a lookup: normalized_prompt_prefix -> (category, item_id, full_prompt)
-    # Use first N characters for matching (filenames truncate at ~60 chars)
-    MATCH_LEN = 40  # match on first 40 chars of normalized text
-
-    prompt_lookup: Dict[str, Tuple[str, str, str]] = {}
-    for category, item_id, prompt in all_items:
-        norm = _normalize_text(prompt)[:MATCH_LEN]
-        if norm and norm not in prompt_lookup:
-            prompt_lookup[norm] = (category, item_id, prompt)
-
-    # Also build full-text lookup for exact matching
-    full_lookup: Dict[str, Tuple[str, str, str]] = {}
-    for category, item_id, prompt in all_items:
-        norm = _normalize_text(prompt)
-        if norm:
-            full_lookup[norm] = (category, item_id, prompt)
-
-    prompts = {}
-    for vf in video_files:
-        stem = vf[:-4]  # remove .mp4
-        filename_text = _extract_prompt_from_filename(stem)
-        norm_filename = _normalize_text(filename_text)
-
-        if not norm_filename:
-            continue
-
-        # Strategy 1: prefix match
-        matched = False
-        prefix = norm_filename[:MATCH_LEN]
-        if prefix in prompt_lookup:
-            _, _, prompt = prompt_lookup[prefix]
-            prompts[stem] = prompt
-            matched = True
-
-        # Strategy 2: check if any prompt's normalized text starts with the filename text
-        if not matched:
-            for norm_prompt, (cat, item_id, prompt) in full_lookup.items():
-                if norm_prompt.startswith(norm_filename[:30]) or norm_filename.startswith(norm_prompt[:30]):
-                    prompts[stem] = prompt
-                    matched = True
-                    break
-
-    return prompts
-
-
-def _match_videos_to_items(video_dir: str, meta_dict: dict, prompt_field: str = 'video_prompt') -> Dict[str, str]:
+def _match_videos_to_items(video_dir: str, meta_dict: dict, prompt_field: str = 'prompt') -> Dict[str, str]:
     """Match video files in video_dir to items in the nested meta_dict.
 
-    Strategy:
-    1. Match by prompt text embedded in video filenames (primary method)
-    2. Fall back to sequential index matching
+    Uses the same matching logic as the original evaluation code:
+    - Video filename format: {meta_id}_video_{prompt_text}_step{N}_seed{S}.mp4
+    - Extract meta_id via vf.split("_")[0]
+    - Match meta_id to the key in meta_dict[category]
+
+    This handles the case where one benchmark item generates multiple videos
+    (different seeds) — all videos with the same meta_id prefix get the same prompt.
     """
     video_files = sorted([f for f in os.listdir(video_dir) if f.endswith('.mp4')])
     if not video_files:
         return {}
 
-    # Flatten all items with their category
-    all_items = []  # (category, item_id, prompt)
+    # Build meta_id -> prompt mapping from the nested meta_dict
+    # This matches the original code's prompt_categories logic:
+    #   prompt_categories[category] = [(k, v['prompt']) for k, v in meta_dict[category].items()]
+    meta_id_to_prompt: Dict[str, str] = {}
     for category, items in meta_dict.items():
         if not isinstance(items, dict):
             continue
         for item_id, item_data in items.items():
             if not isinstance(item_data, dict):
                 continue
-            prompt = item_data.get(prompt_field, '') or item_data.get('video_prompt', '') or item_data.get('prompt', '')
+            prompt = item_data.get(prompt_field, '') or item_data.get('prompt', '')
             if prompt:
-                all_items.append((category, item_id, prompt))
+                meta_id_to_prompt[item_id] = prompt
 
-    if not all_items:
+    if not meta_id_to_prompt:
         return {}
 
-    # Primary: match by filename text
-    prompts = _match_by_filename_text(video_files, all_items)
-
-    # Fallback: match by sequential index for unmatched videos
+    # Match videos: extract meta_id from filename and look up prompt
+    # Same as original: meta_id_to_video = {vf.split("_")[0]: path for vf in video_files}
+    prompts = {}
     for vf in video_files:
-        stem = vf[:-4]
-        if stem in prompts:
-            continue
-        idx_match = re.match(r'^(\d+)_', stem)
-        if idx_match:
-            idx = int(idx_match.group(1))
-            if idx < len(all_items):
-                _, _, prompt = all_items[idx]
-                prompts[stem] = prompt
+        stem = vf[:-4]  # remove .mp4
+        meta_id = vf.split("_")[0]
+        if meta_id in meta_id_to_prompt:
+            prompts[stem] = meta_id_to_prompt[meta_id]
 
     return prompts
 
 
-def convert_from_prompt_meta_json(meta_path: str, video_dir: Optional[str] = None, prompt_field: str = 'video_prompt') -> Dict[str, str]:
+def convert_from_prompt_meta_json(meta_path: str, video_dir: Optional[str] = None, prompt_field: str = 'prompt') -> Dict[str, str]:
     """Convert nested prompt_meta_json to flat prompts.json.
 
     If video_dir is provided, matches video files to prompt items.
     If not, creates a flat dict using "category/item_id" as keys.
 
-    prompt_field: which field to extract from each item (default: 'video_prompt',
-    falls back to 'prompt' if the field is missing).
+    prompt_field: which field to extract from each item (default: 'prompt',
+    matching the original evaluation code's behavior).
     """
     with open(meta_path, 'r', encoding='utf-8') as f:
         meta_dict = json.load(f)
@@ -193,7 +114,7 @@ def convert_from_prompt_meta_json(meta_path: str, video_dir: Optional[str] = Non
         for item_id, item_data in items.items():
             if not isinstance(item_data, dict):
                 continue
-            prompt = item_data.get(prompt_field, '') or item_data.get('video_prompt', '') or item_data.get('prompt', '')
+            prompt = item_data.get(prompt_field, '') or item_data.get('prompt', '')
             if prompt:
                 key = f"{category}/{item_id}"
                 prompts[key] = prompt
@@ -228,9 +149,9 @@ def main():
         help='Output path for prompts.json (default: <video_dir>/prompts.json or stdout)'
     )
     parser.add_argument(
-        '--prompt_field', type=str, default='video_prompt',
-        help='Field to extract from each item in prompt_meta_json (default: video_prompt). '
-             'Falls back to "prompt" if the specified field is missing.'
+        '--prompt_field', type=str, default='prompt',
+        help='Field to extract from each item in prompt_meta_json (default: prompt). '
+             'This matches the original evaluation code which uses v["prompt"].'
     )
 
     args = parser.parse_args()

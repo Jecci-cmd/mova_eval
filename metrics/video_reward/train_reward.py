@@ -15,6 +15,25 @@ from utils import ModelConfig, PEFTLoraConfig, TrainingConfig
 REWARD_SPECIAL_TOKENS = ["<|VQ_reward|>", "<|MQ_reward|>", "<|TA_reward|>"]
 
 
+def find_target_linear_names(model, num_lora_modules=-1, lora_namespan_exclude=[], verbose=False):
+    """Find the target linear modules for LoRA, matching the original training code's logic."""
+    linear_cls = torch.nn.Linear
+    embedding_cls = torch.nn.Embedding
+    lora_module_names = []
+
+    for name, module in model.named_modules():
+        if any(ex_keyword in name for ex_keyword in lora_namespan_exclude):
+            continue
+        if isinstance(module, (linear_cls, embedding_cls)):
+            lora_module_names.append(name)
+
+    if num_lora_modules > 0:
+        lora_module_names = lora_module_names[-num_lora_modules:]
+    if verbose:
+        print(f"Found {len(lora_module_names)} lora modules: {lora_module_names}")
+    return lora_module_names
+
+
 def create_model_and_processor(
     model_config: ModelConfig,
     peft_lora_config: PEFTLoraConfig,
@@ -29,7 +48,7 @@ def create_model_and_processor(
     peft_lora_config : PEFTLoraConfig
         LoRA configuration (lora_r, lora_alpha, target modules, etc.)
     training_args : TrainingConfig, optional
-        Training arguments (used for dtype and device settings).
+        Training arguments (used for dtype, device, and flash attention settings).
 
     Returns
     -------
@@ -64,11 +83,18 @@ def create_model_and_processor(
     else:
         torch_dtype = torch.bfloat16
 
+    # Determine attn_implementation: use flash_attention_2 unless explicitly disabled
+    use_flash_attn = not (training_args and training_args.disable_flash_attn2)
+    attn_impl = "flash_attention_2" if use_flash_attn else "sdpa"
+    # Allow model_config.attn_implementation to override if explicitly set
+    if model_config.attn_implementation is not None:
+        attn_impl = model_config.attn_implementation
+
     # Load base model
     model = Qwen2VLForConditionalGeneration.from_pretrained(
         model_name_or_path,
         torch_dtype=torch_dtype,
-        attn_implementation=model_config.attn_implementation,
+        attn_implementation=attn_impl,
         trust_remote_code=model_config.trust_remote_code,
     )
 
@@ -89,20 +115,29 @@ def create_model_and_processor(
     rm_head = torch.nn.Linear(hidden_size, output_dim, bias=False)
     model.rm_head = rm_head
 
-    # Configure LoRA
+    # Convert to target dtype before applying LoRA
+    if training_args and training_args.bf16:
+        model.to(torch.bfloat16)
+    if training_args and training_args.fp16:
+        model.to(torch.float16)
+
+    # Configure LoRA: use find_target_linear_names to match original training code
     lora_target_modules = peft_lora_config.lora_target_modules
     if isinstance(lora_target_modules, str):
         lora_target_modules = [lora_target_modules]
-    if lora_target_modules is None:
-        # Default target modules for Qwen2-VL
-        lora_target_modules = [
-            "q_proj", "k_proj", "v_proj", "o_proj",
-            "gate_proj", "up_proj", "down_proj",
-        ]
 
     lora_namespan_exclude = peft_lora_config.lora_namespan_exclude
     if isinstance(lora_namespan_exclude, str):
         lora_namespan_exclude = [lora_namespan_exclude]
+
+    # When lora_target_modules is None, discover all linear/embedding modules
+    # and exclude those matching lora_namespan_exclude — matching original training code
+    if lora_target_modules is None:
+        lora_target_modules = find_target_linear_names(
+            model,
+            num_lora_modules=peft_lora_config.num_lora_modules,
+            lora_namespan_exclude=lora_namespan_exclude or [],
+        )
 
     peft_config = LoraConfig(
         r=peft_lora_config.lora_r,
@@ -112,10 +147,8 @@ def create_model_and_processor(
         modules_to_save=peft_lora_config.lora_modules_to_save,
         task_type=peft_lora_config.lora_task_type,
         use_rslora=peft_lora_config.use_rslora,
+        bias="none",
     )
-
-    if lora_namespan_exclude:
-        peft_config.layers_pattern = lora_namespan_exclude
 
     # Apply LoRA
     model = get_peft_model(model, peft_config)

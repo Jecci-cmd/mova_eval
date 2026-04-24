@@ -22,6 +22,7 @@ DOWNLOAD_AV_QUALITY=0
 DOWNLOAD_AUDIO_IS_CLAP=0
 DOWNLOAD_LIP_SYNC=0
 DOWNLOAD_DNSMOS=0
+DOWNLOAD_DOVER=0
 
 if [ $# -eq 0 ]; then
     echo "Downloading all weights..."
@@ -34,6 +35,7 @@ else
             --audio_is_clap_only) DOWNLOAD_AUDIO_IS_CLAP=1 ;;
             --lip_sync_only)      DOWNLOAD_LIP_SYNC=1 ;;
             --dnsmos_only)        DOWNLOAD_DNSMOS=1 ;;  # ONNX models already included, but allow explicit request
+            --dover_only)         DOWNLOAD_DOVER=1 ;;
             --all)                DOWNLOAD_ALL=1 ;;
             *)                    echo "Unknown option: $arg"; exit 1 ;;
         esac
@@ -45,6 +47,7 @@ if [ "$DOWNLOAD_ALL" -eq 1 ]; then
     DOWNLOAD_AV_QUALITY=1
     DOWNLOAD_AUDIO_IS_CLAP=1
     DOWNLOAD_LIP_SYNC=1
+    DOWNLOAD_DOVER=1
 fi
 
 echo "========================================"
@@ -123,11 +126,30 @@ print('Converted and saved to $SYNC_FILE')
         echo "Synchformer weights already exist: $SYNC_FILE"
     fi
 
-    # ImageBind (auto-downloaded by torch.hub on first use)
+    # ImageBind (auto-downloaded by torch.hub on first use, or download here)
     echo ""
-    echo "ImageBind weights:"
-    echo "  Auto-downloaded on first use from https://dl.fbaipublicfiles.com/imagebind/imagebind_huge.pth"
-    echo "  Cached to ~/.cache/torch/hub/checkpoints/"
+    IB_CACHE_DIR="${TORCH_HOME:-$HOME/.cache/torch}/hub/checkpoints"
+    IB_FILE="$IB_CACHE_DIR/imagebind_huge.pth"
+    if [ ! -f "$IB_FILE" ]; then
+        echo "Downloading ImageBind weights..."
+        mkdir -p "$IB_CACHE_DIR"
+        wget -q "https://dl.fbaipublicfiles.com/imagebind/imagebind_huge.pth" \
+            -O "$IB_FILE" || echo "  Download failed. Will be auto-downloaded on first use."
+    else
+        echo "ImageBind weights already exist: $IB_FILE"
+    fi
+
+    # PANNs Cnn14 for av_bench (used by av_quality DeSync, separate from the IS metric copy)
+    AV_PANN_DIR="$REPO_ROOT/metrics/av_quality/av_bench/pann_home"
+    AV_PANN_FILE="$AV_PANN_DIR/Cnn14_mAP=0.431.pth"
+    if [ ! -f "$AV_PANN_FILE" ]; then
+        echo "Downloading PANNs Cnn14 for av_bench..."
+        mkdir -p "$AV_PANN_DIR"
+        wget -q "https://zenodo.org/record/3987831/files/Cnn14_mAP%3D0.431.pth" \
+            -O "$AV_PANN_FILE" || echo "  Download failed. PANNs for av_bench not available."
+    else
+        echo "PANNs Cnn14 for av_bench already exists: $AV_PANN_FILE"
+    fi
 fi
 
 # ----- Audio IS + CLAP -----
@@ -218,6 +240,7 @@ if [ "$DOWNLOAD_LIP_SYNC" -eq 1 ]; then
 fi
 
 # ----- DOVER -----
+if [ "$DOWNLOAD_DOVER" -eq 1 ]; then
 echo ""
 echo ">>> DOVER pretrained weights..."
 DOVER_DIR="$REPO_ROOT/models/dover/pretrained_weights"
@@ -231,6 +254,7 @@ if [ ! -f "$DOVER_FILE" ]; then
 else
     echo "DOVER weights already exist: $DOVER_FILE"
 fi
+fi  # DOWNLOAD_DOVER
 
 echo ""
 echo "========================================"

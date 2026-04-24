@@ -108,6 +108,7 @@ while [ $# -gt 0 ]; do
     --av_quality_batch_size=*) AV_QUALITY_BATCH_SIZE="${1#*=}"; shift ;;
     --infer_extra_args=*) INFER_EXTRA_ARGS="${1#*=}"; shift ;;
     --infer_extra_args)   INFER_EXTRA_ARGS="$2"; shift 2 ;;
+    --offline)            MOVA_EVAL_OFFLINE=1; shift ;;
     -h|--help)
       echo "Usage: $0 [options]"
       echo ""
@@ -132,6 +133,7 @@ while [ $# -gt 0 ]; do
       echo "  --max_exec_count <n>                   Max evaluations (debug)"
       echo "  --resume                               Skip already-completed metrics"
       echo "  --infer_extra_args <args>              Extra args to pass to inference script"
+      echo "  --offline                              Force offline mode (no HuggingFace downloads)"
       echo "  -h, --help                             Show this help"
       exit 0
       ;;
@@ -166,9 +168,14 @@ fi
 # Set ulimit for many open files
 ulimit -n 65535 2>/dev/null || true
 
-# Force HuggingFace offline mode — all models loaded from local paths
-export TRANSFORMERS_OFFLINE=1
-export HF_HUB_OFFLINE=1
+# Offline mode: set to 1 to force all models to load from local paths only.
+# Default is 0 (online) so that missing weights are auto-downloaded on first use.
+# Set MOVA_EVAL_OFFLINE=1 or pass --offline to enable offline mode.
+MOVA_EVAL_OFFLINE="${MOVA_EVAL_OFFLINE:-0}"
+if [ "$MOVA_EVAL_OFFLINE" -eq 1 ]; then
+    export TRANSFORMERS_OFFLINE=1
+    export HF_HUB_OFFLINE=1
+fi
 
 # Local Qwen2-VL model path for VideoReward (set QWEN2VL_LOCAL_PATH if not in default location)
 if [ -z "$QWEN2VL_LOCAL_PATH" ]; then
@@ -445,7 +452,12 @@ evaluate_flat_directory() {
         if [ -n "$RESUME" ] && [ -f "$video_dir/eval_av_quality_results.json" ]; then
             echo "  [SKIP] AV Quality (already done)"
         else
+            # Subtract 0.2s from nominal duration to match original code's infer_duration_from_subdir_name logic
+            # Original: "8s" subdir -> duration = 8.0 - 0.2 = 7.8
             local duration="${video_second:-$AV_QUALITY_DURATION}"
+            if [ -n "$video_second" ]; then
+                duration=$(python3 -c "print(float('$video_second') - 0.2)")
+            fi
             run_metric_on_dir "AV Quality (DeSync, IB-Score, AV-Align)" "$PYTHON_AV_QUALITY" "$SCRIPT_AV_QUALITY" \
                 -i "$video_dir" --duration "$duration" --batch_size "$AV_QUALITY_BATCH_SIZE"
             python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true

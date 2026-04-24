@@ -263,11 +263,21 @@ class Cnn14(nn.Module):
         hf_home = os.environ.get("HF_HOME", os.path.expanduser("~"))
         print(f"hf_home {hf_home }")
 
+        # Look for local PANNs checkpoint first (downloaded by download_weights.sh)
+        _local_pann_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pann_home')
+        _local_cnn14 = os.path.join(_local_pann_dir, "Cnn14_mAP=0.431.pth")
+
         ckpt_dir = os.path.join(hf_home, "audioldm_eval", "ckpt")
         os.makedirs(ckpt_dir, exist_ok=True)
 
         cnn14_32k = os.path.join(ckpt_dir, "Cnn14_mAP=0.431.pth")
         cnn14_16k = os.path.join(ckpt_dir, "Cnn14_16k_mAP=0.438.pth")
+
+        # Use local copy if available, otherwise fall back to cache or download
+        if os.path.exists(_local_cnn14) and not os.path.exists(cnn14_32k):
+            import shutil
+            print(f"Copying local PANNs checkpoint from {_local_cnn14}")
+            shutil.copy2(_local_cnn14, cnn14_32k)
 
         if not os.path.exists(cnn14_32k):
             print("Download pretrained checkpoints of Cnn14.")

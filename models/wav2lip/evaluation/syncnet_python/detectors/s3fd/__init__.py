@@ -23,7 +23,47 @@ class S3FD():
         print('[S3FD] loading with', self.device)
         self.net = S3FDNet(device=self.device).to(self.device)
         state_dict = torch.load(PATH_WEIGHT, map_location=self.device)
-        self.net.load_state_dict(state_dict)
+
+        # Remap old-style keys (conv1_1, fc6, etc.) to ModuleList keys (vgg.0, extras.0, etc.)
+        vgg_conv_map = {
+            'conv1_1': 'vgg.0', 'conv1_2': 'vgg.2',
+            'conv2_1': 'vgg.5', 'conv2_2': 'vgg.7',
+            'conv3_1': 'vgg.10', 'conv3_2': 'vgg.12', 'conv3_3': 'vgg.14',
+            'conv4_1': 'vgg.17', 'conv4_2': 'vgg.19', 'conv4_3': 'vgg.21',
+            'conv5_1': 'vgg.24', 'conv5_2': 'vgg.26', 'conv5_3': 'vgg.28',
+            'fc6': 'vgg.31', 'fc7': 'vgg.33',
+        }
+        extras_map = {
+            'conv6_1': 'extras.0', 'conv6_2': 'extras.1',
+            'conv7_1': 'extras.2', 'conv7_2': 'extras.3',
+        }
+        norm_map = {
+            'conv3_3_norm': 'L2Norm3_3', 'conv4_3_norm': 'L2Norm4_3',
+            'conv5_3_norm': 'L2Norm5_3',
+        }
+        loc_map = {
+            'conv3_3_norm_mbox_loc': 'loc.0', 'conv4_3_norm_mbox_loc': 'loc.1',
+            'conv5_3_norm_mbox_loc': 'loc.2', 'fc7_mbox_loc': 'loc.3',
+            'conv6_2_mbox_loc': 'loc.4', 'conv7_2_mbox_loc': 'loc.5',
+        }
+        conf_map = {
+            'conv3_3_norm_mbox_conf': 'conf.0', 'conv4_3_norm_mbox_conf': 'conf.1',
+            'conv5_3_norm_mbox_conf': 'conf.2', 'fc7_mbox_conf': 'conf.3',
+            'conv6_2_mbox_conf': 'conf.4', 'conv7_2_mbox_conf': 'conf.5',
+        }
+        all_map = {}
+        for name_map in [vgg_conv_map, extras_map, loc_map, conf_map]:
+            for ck, v in name_map.items():
+                for suffix in ['weight', 'bias']:
+                    all_map[ck + '.' + suffix] = v + '.' + suffix
+        for ck, v in norm_map.items():
+            all_map[ck + '.weight'] = v + '.weight'
+
+        new_state_dict = {}
+        for old_key, val in state_dict.items():
+            new_state_dict[all_map.get(old_key, old_key)] = val
+
+        self.net.load_state_dict(new_state_dict)
         self.net.eval()
         print('[S3FD] finished loading (%.4f sec)' % (time.time() - tstamp))
     

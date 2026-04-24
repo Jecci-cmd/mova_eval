@@ -37,7 +37,7 @@ mova_eval/
 │   ├── clap/                    # LAION-CLAP (audio-text embedding)
 │   ├── imagebind/               # ImageBind (multi-modal embedding)
 │   ├── dover/                   # DOVER (video quality assessment)
-│   └── roberta-base/            # Roberta tokenizer/config
+│   └── roberta-base/            # Roberta tokenizer/config (for CLAP)
 └── README.md
 ```
 
@@ -53,7 +53,7 @@ git clone <repo-url> mova_eval
 cd mova_eval
 
 # Install dependencies
-pip install torch torchvision torchaudio numpy tqdm librosa soundfile pyloudnorm onnxruntime einops pandas pyyaml transformers
+pip install torch torchvision torchaudio numpy tqdm librosa soundfile pyloudnorm onnxruntime einops pandas pyyaml transformers accelerate
 ```
 
 ### 2. Download Pretrained Weights
@@ -69,6 +69,7 @@ bash scripts/download_weights.sh --video_reward_only
 bash scripts/download_weights.sh --av_quality_only
 bash scripts/download_weights.sh --audio_is_clap_only
 bash scripts/download_weights.sh --lip_sync_only
+bash scripts/download_weights.sh --dover_only
 ```
 
 Weights that need manual download (if auto-download fails):
@@ -80,15 +81,17 @@ Weights auto-downloaded by the script:
 - **LAION-CLAP** → `metrics/audio_is_clap/clap_ckpt/630k-audioset-fusion-best.pt` (from [Siyanl/clap-630k-audioset-fusion-best](https://huggingface.co/Siyanl/clap-630k-audioset-fusion-best))
 - **SyncNet v2** → `models/wav2lip/evaluation/syncnet_python/data/syncnet_v2.model`
 - **SFD face detector** → `models/wav2lip/evaluation/syncnet_python/detectors/s3fd/weights/sfd_face.pth`
+- **ImageBind** → `$TORCH_HOME/hub/checkpoints/imagebind_huge.pth` (from `dl.fbaipublicfiles.com`)
 - **DOVER** → `models/dover/pretrained_weights/DOVER.pth` (from [GitHub releases](https://github.com/QualityAssessment/DOVER/releases/download/v0.1.0/DOVER.pth))
+- **PANNs Cnn14 for av_bench** → `metrics/av_quality/av_bench/pann_home/Cnn14_mAP=0.431.pth`
 
-Weights auto-downloaded on first use (by model code):
+Weights auto-downloaded on first use (by model code, requires network):
 - **Qwen2-VL-2B-Instruct** (base model for VideoReward) — from [HuggingFace](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct), or set `QWEN2VL_LOCAL_PATH`
-- **ImageBind** — from `dl.fbaipublicfiles.com`, cached to `~/.cache/torch/hub/checkpoints/`
 - **Roberta-base** (for CLAP text branch) — from HuggingFace, or place at `models/roberta-base/`
 
 Weights already included (small, committed to repo):
 - **DNSMOS ONNX** models → `metrics/dnsmos/DNSMOS/`
+- **Roberta-base tokenizer + model** → `models/roberta-base/`
 
 ### 3. Run Evaluation
 
@@ -159,6 +162,16 @@ bash scripts/run_eval.sh \
 | `amp_only` | Audio Amplitude + DNSMOS only |
 | `video_only` | VideoReward only |
 
+### Offline Mode
+
+By default, missing model weights are auto-downloaded from HuggingFace on first use. To force offline mode (no network access):
+
+```bash
+bash scripts/run_eval.sh --offline --input_dir /path/to/videos ...
+# or set environment variable:
+MOVA_EVAL_OFFLINE=1 bash scripts/run_eval.sh --input_dir /path/to/videos ...
+```
+
 ## Input Data Format
 
 ### Checkpoint directory structure
@@ -169,7 +182,8 @@ checkpoint_dir/
 │   ├── step_105000/
 │   │   ├── category_a/
 │   │   │   ├── video_001.mp4
-│   │   │   └── video_002.mp4│   │   └── category_b/
+│   │   │   └── video_002.mp4
+│   │   └── category_b/
 │   │       └── video_003.mp4
 │   └── step_200000/
 │       └── ...
@@ -296,6 +310,8 @@ Example output for a step/category directory:
 | `PYTHON_DNSMOS` | Python path for DNSMOS | `python` |
 | `PYTHON_AUDIO_AMPLITUDE` | Python path for Amplitude | `python` |
 | `PYTHON_LIP_QUALITY` | Python path for Lip Sync | `python` |
+| `MOVA_EVAL_OFFLINE` | Force offline mode (no HF downloads) | `0` |
+| `QWEN2VL_LOCAL_PATH` | Local path to Qwen2-VL-2B-Instruct | Auto-detect |
 
 HuggingFace models (e.g., Qwen2-VL-2B-Instruct used by VideoReward) are cached in the default `~/.cache/huggingface/` directory. Set `HF_HOME` or `TRANSFORMERS_CACHE` to override.
 

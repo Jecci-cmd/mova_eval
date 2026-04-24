@@ -6,9 +6,15 @@ from collections.abc import Mapping
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 
-# Force offline mode — all models loaded from local paths or HF cache
-os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
+# Offline mode: only activate if MOVA_EVAL_OFFLINE is set (or if already set by parent script)
+# Default is online so that missing models can be auto-downloaded on first use.
+if os.environ.get("MOVA_EVAL_OFFLINE", "0") == "1":
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+
+# Use decord for video reading when available (falls back to torchvision if decord not installed)
+# Remove any forced torchvision backend to let the auto-detection work
+os.environ.pop("FORCE_QWENVL_VIDEO_READER", None)
 
 import torch
 
@@ -43,7 +49,7 @@ class VideoVLMRewardInference():
             load_from_pretrained=load_from_pretrained,
             load_from_pretrained_step=load_from_pretrained_step,
             gradient_checkpointing=False,
-            disable_flash_attn2=True,
+            disable_flash_attn2=False,
             bf16=True if dtype == torch.bfloat16 else False,
             fp16=True if dtype == torch.float16 else False,
             output_dir="",
@@ -194,29 +200,48 @@ class VideoVLMRewardInference():
         reward_token_names = ["<|VQ_reward|>", "<|MQ_reward|>", "<|TA_reward|>"]
         reward_token_ids = [self.processor.tokenizer.convert_tokens_to_ids(t) for t in reward_token_names]
 
-        # Forward pass with hidden states
+        # Forward pass — need hidden_states from the inner model
         outputs = self.model(
             return_dict=True,
             output_hidden_states=True,
             **batch
         )
 
-        # Extract hidden states at reward token positions and pass through rm_head
-        last_hidden = outputs.hidden_states[-1]  # (B, seq_len, hidden_size)
+        # Extract rewards using the same logic as the original Qwen2VLRewardModelBT.forward():
+        # 1. Get hidden_states from the model's inner forward
+        # 2. Apply rm_head to ALL positions to get logits [B, L, N]
+        # 3. Gather logits at special token positions via mask + diagonal
+        # This matches the original code's approach exactly.
+        hidden_states = outputs.hidden_states[-1]  # last layer hidden states [B, L, D]
+        logits = self.model.rm_head(hidden_states)  # [B, L, N] where N=output_dim=1
 
+        batch_size = input_ids.shape[0]
+
+        # Build special token mask — same as original trainer.py Qwen2VLRewardModelBT
+        special_token_mask = torch.zeros_like(input_ids, dtype=torch.bool)
+        for special_token_id in reward_token_ids:
+            special_token_mask = special_token_mask | (input_ids == special_token_id)
+
+        # Gather: logits[special_token_mask] -> [B*3, N], reshape to [B, 3, N]
+        pooled_logits = logits[special_token_mask, ...]
+        pooled_logits = pooled_logits.view(batch_size, 3, -1)  # [B, 3, N]
+
+        # Same logic as original Qwen2VLRewardModelBT.forward():
+        # - output_dim == 3: use diagonal(dim1=1, dim2=2) to extract [B, 3]
+        # - output_dim == 1: just flatten to [B, 3] (each special token has 1 scalar)
+        output_dim = self.model.rm_head.out_features
+        if output_dim == 3:
+            pooled_logits = pooled_logits.diagonal(dim1=1, dim2=2)
+        pooled_logits = pooled_logits.view(batch_size, -1)  # [B, 3]
+
+        # Map to VQ/MQ/TA
         reward_results = []
-        for i in range(input_ids.shape[0]):
-            ids = input_ids[i]
-            reward_vals = {}
-            for token_name, token_id in zip(["VQ", "MQ", "TA"], reward_token_ids):
-                positions = (ids == token_id).nonzero(as_tuple=True)[0]
-                if len(positions) > 0:
-                    pos = positions[-1]  # use last occurrence
-                    hidden = last_hidden[i, pos]  # (hidden_size,)
-                    val = self.model.rm_head(hidden).item()
-                else:
-                    val = float('nan')
-                reward_vals[token_name] = val
+        for i in range(batch_size):
+            reward_vals = {
+                'VQ': pooled_logits[i, 0].item(),
+                'MQ': pooled_logits[i, 1].item(),
+                'TA': pooled_logits[i, 2].item(),
+            }
             reward_results.append(reward_vals)
 
         for i in range(len(reward_results)):

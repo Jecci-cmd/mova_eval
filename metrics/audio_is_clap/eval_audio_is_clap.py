@@ -25,9 +25,10 @@ import json
 import subprocess
 from typing import Dict, List, Optional, Tuple
 
-# Force offline mode — all models are loaded from local paths
-os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
+# Offline mode: only activate if MOVA_EVAL_OFFLINE is set (or if already set by parent script)
+if os.environ.get("MOVA_EVAL_OFFLINE", "0") == "1":
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 import numpy as np
 import torch
@@ -171,13 +172,18 @@ def setup_models(compute_clap: bool = True) -> Tuple[Cnn14Extractor, Optional[ob
         clap_model = laion_clap.CLAP_Module(enable_fusion=True, device=str(device))
 
         roberta_local = os.path.join(REPO_ROOT, 'models', 'roberta-base')
+        roberta_local_alt = os.path.join(SCRIPT_DIR, 'roberta-base')  # downloaded by download_weights.sh
         clap_local = os.path.join(SCRIPT_DIR, 'clap_ckpt')
         clap_ckpt = "630k-audioset-fusion-best.pt"
 
-        if os.path.isdir(roberta_local):
+        if os.path.isdir(roberta_local) and os.listdir(roberta_local):
             print(f"[INFO] Using local roberta-base: {roberta_local}")
             tokenizer = RobertaTokenizer.from_pretrained(roberta_local, local_files_only=True)
             text_encoder = RobertaModel.from_pretrained(roberta_local, local_files_only=True).to(device)
+        elif os.path.isdir(roberta_local_alt) and os.listdir(roberta_local_alt):
+            print(f"[INFO] Using local roberta-base: {roberta_local_alt}")
+            tokenizer = RobertaTokenizer.from_pretrained(roberta_local_alt, local_files_only=True)
+            text_encoder = RobertaModel.from_pretrained(roberta_local_alt, local_files_only=True).to(device)
         else:
             print("[WARN] Local roberta-base not found, downloading 'roberta-base' from HuggingFace Hub")
             tokenizer = RobertaTokenizer.from_pretrained("roberta-base")
