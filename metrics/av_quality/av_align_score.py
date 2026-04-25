@@ -10,7 +10,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 
-# ---------------------- 视频处理 ----------------------
+# ---------------------- Video Processing ----------------------
 def extract_frames(video_path: str):
     frames = []
     cap = cv2.VideoCapture(video_path)
@@ -25,7 +25,7 @@ def extract_frames(video_path: str):
     cap.release()
     return frames, fps
 
-# ---------------------- 音频处理 ----------------------
+# ---------------------- Audio Processing ----------------------
 def detect_audio_peaks_from_video(video_path: str, sr: int = 44100, onset_interval_s: float = 0.032, use_hop_length: bool = False):
     cmd = [
         "ffmpeg",
@@ -54,7 +54,7 @@ def detect_audio_peaks_from_video(video_path: str, sr: int = 44100, onset_interv
 
     return onset_times, all_times, onset_env
 
-# ---------------------- 视频光流处理 ----------------------
+# ---------------------- Video Optical Flow ----------------------
 def compute_of(img1, img2):
     prev_gray = cv2.cvtColor(img1, cv2.COLOR_BGR2GRAY)
     curr_gray = cv2.cvtColor(img2, cv2.COLOR_BGR2GRAY)
@@ -76,7 +76,7 @@ def detect_video_peaks(frames, fps):
     video_peaks = np.array(video_peaks)
     return flow_trajectory, video_peaks
 
-# ---------------------- AV-Align计算 ----------------------
+# ---------------------- AV-Align Computation ----------------------
 def calc_intersection_over_union(audio_peaks, video_peaks, fps):
     intersection_length = 0
     used_video_peaks = [False] * len(video_peaks)
@@ -86,22 +86,28 @@ def calc_intersection_over_union(audio_peaks, video_peaks, fps):
                 intersection_length += 1
                 used_video_peaks[j] = True
                 break
-    return intersection_length / (len(audio_peaks) + len(video_peaks) - intersection_length)
+    denominator = len(audio_peaks) + len(video_peaks) - intersection_length
+    if denominator == 0:
+        return 0.0
+    return intersection_length / denominator
 
-# ---------------------- 可视化 ----------------------
+# ---------------------- Visualization ----------------------
 def visualize_av_alignment(video_path, frames, fps, audio_peaks, audio_times, onset_env, flow_trajectory, video_peaks, output_dir):
     os.makedirs(output_dir, exist_ok=True)
     video_name = os.path.basename(video_path)
 
-    # 上下叠加图
+    max_onset = max(onset_env) if len(onset_env) > 0 else 1.0
+    max_flow = max(flow_trajectory) if len(flow_trajectory) > 0 else 1.0
+
+    # Stacked subplot (audio + video)
     fig, ax = plt.subplots(2, 1, figsize=(12, 6), sharex=True)
     ax[0].plot(audio_times, onset_env, label="Audio Onset Strength")
-    ax[0].vlines(audio_peaks, ymin=0, ymax=max(onset_env), color='r', alpha=0.7, label="Audio Peaks")
+    ax[0].vlines(audio_peaks, ymin=0, ymax=max_onset, color='r', alpha=0.7, label="Audio Peaks")
     ax[0].set_title("Audio Onset Detection")
     ax[0].legend()
     times_video = np.arange(len(flow_trajectory)) / fps
     ax[1].plot(times_video, flow_trajectory, label="Video Flow Magnitude")
-    ax[1].vlines(video_peaks, ymin=0, ymax=max(flow_trajectory), color='g', alpha=0.7, label="Video Peaks")
+    ax[1].vlines(video_peaks, ymin=0, ymax=max_flow, color='g', alpha=0.7, label="Video Peaks")
     ax[1].set_title("Video Optical Flow")
     ax[1].legend()
     plt.xlabel("Time (s)")
@@ -110,13 +116,13 @@ def visualize_av_alignment(video_path, frames, fps, audio_peaks, audio_times, on
     plt.savefig(fig_path1)
     plt.close()
 
-    # 单行对比图
+    # Single-line comparison plot
     plt.figure(figsize=(12, 3))
     plt.plot(audio_times, onset_env, label="Audio Onset Strength")
-    normalized_flow = flow_trajectory / max(flow_trajectory) * max(onset_env)
+    normalized_flow = flow_trajectory / max_flow * max_onset
     plt.plot(times_video, normalized_flow, label="Video Flow Magnitude (normalized)")
-    plt.vlines(audio_peaks, ymin=0, ymax=max(onset_env), color='r', alpha=0.7, label="Audio Peaks")
-    plt.vlines(video_peaks, ymin=0, ymax=max(onset_env), color='g', alpha=0.7, label="Video Peaks")
+    plt.vlines(audio_peaks, ymin=0, ymax=max_onset, color='r', alpha=0.7, label="Audio Peaks")
+    plt.vlines(video_peaks, ymin=0, ymax=max_onset, color='g', alpha=0.7, label="Video Peaks")
     plt.title("Audio vs Video Peaks (Single Line)")
     plt.xlabel("Time (s)")
     plt.legend()
@@ -124,7 +130,7 @@ def visualize_av_alignment(video_path, frames, fps, audio_peaks, audio_times, on
     plt.savefig(fig_path2)
     plt.close()
 
-    # 拼接视频帧和可视化图生成新视频
+    # Concatenate video frames and visualization into a new video
     vis_img = cv2.imread(fig_path1)
     h_vis, w_vis, _ = vis_img.shape
     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
@@ -138,12 +144,12 @@ def visualize_av_alignment(video_path, frames, fps, audio_peaks, audio_times, on
         out.write(combined)
     out.release()
 
-    # 保存原视频拷贝
+    # Save a copy of the original video
     orig_video_out = os.path.join(output_dir, video_name)
     if not os.path.exists(orig_video_out):
         subprocess.run(["cp", video_path, orig_video_out])
 
-# ---------------------- 单视频处理 ----------------------
+# ---------------------- Single Video Processing ----------------------
 def compute_single_video_av(video_path: str, sr: int = 44100, onset_interval_s: float = 0.032,
                             use_hop_length: bool = False, visualize: bool = False, output_dir: str = None):
     try:
@@ -166,7 +172,7 @@ def compute_single_video_av(video_path: str, sr: int = 44100, onset_interval_s: 
 
     return os.path.basename(video_path), video_score
 
-# ---------------------- 并行处理 ----------------------
+# ---------------------- Parallel Processing ----------------------
 def compute_av_align_for_videos_parallel(video_paths: List[str], sr: int = 44100, onset_interval_s: float = 0.032,
                                          use_hop_length: bool = False, visualize: bool = False, output_dir: str = None, max_workers: int = 15):
     av_scores = {}
@@ -183,7 +189,7 @@ def compute_av_align_for_videos_parallel(video_paths: List[str], sr: int = 44100
     av_scores['AV-Align'] = avg_score
     return av_scores
 
-# ---------------------- 命令行入口 ----------------------
+# ---------------------- CLI Entry Point ----------------------
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('-i', "--input_dir", type=str, default='', help='Videos folder path')

@@ -58,7 +58,7 @@ def encode_video_with_imagebind(imagebind: imagebind_model, x: torch.Tensor) -> 
     b, num_crops, t, c, h, w = x.shape
 
     if t == 1:
-        x = torch.cat([x, x], dim=2)  # 复制一帧
+        x = torch.cat([x, x], dim=2)  # Duplicate single frame
         t = 2
 
     for i in range(t - 1):

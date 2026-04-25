@@ -335,9 +335,9 @@ def main():
 
 
 
-# 降低检测置信阈值: 把 conf_th=0.9 改为 0.6–0.7。
-# 增大 --facedet_scale: 默认 0.25 会把图像缩小，容易漏小脸；改为 0.5 或 1.0。
-# 降低 --min_face_size: 例如从 100 改到 40–60。
+# Lower detection confidence threshold: change conf_th=0.9 to 0.6-0.7.
+# Increase --facedet_scale: default 0.25 shrinks the image, easily missing small faces; change to 0.5 or 1.0.
+# Lower --min_face_size: e.g., from 100 to 40-60.
 
     args = parser.parse_args()
     

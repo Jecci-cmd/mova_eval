@@ -52,15 +52,15 @@ import json
 
 
 def merge_av_scores_files(output_root):
-    """合并多个eval_av_scores_means_steps_*.json文件为eval_av_scores_means_steps_all_step.json"""
+    """Merge multiple eval_av_scores_means_steps_*.json files into eval_av_scores_means_steps_all_step.json"""
     import glob
     from collections import defaultdict
     
-    # 查找所有匹配的step文件
+    # Find all matching step files
     pattern = os.path.join(output_root, "eval_av_scores_means_steps_*.json")
     step_files = glob.glob(pattern)
     
-    # 过滤掉all_step文件本身
+    # Filter out the all_step file itself
     step_files = [f for f in step_files if not f.endswith("_all_step.json")]
     
     if len(step_files) <= 0:
@@ -69,7 +69,7 @@ def merge_av_scores_files(output_root):
     
     print(f"🔄 Found {len(step_files)} step files, merging...")
     
-    # 合并所有数据
+    # Merge all data
     merged_data = defaultdict(lambda: defaultdict(dict))
     
     for step_file in step_files:
@@ -77,30 +77,30 @@ def merge_av_scores_files(output_root):
             with open(step_file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
             
-            # 提取step信息从文件名
+            # Extract step info from filename
             filename = os.path.basename(step_file)
-            # 从 "eval_av_scores_means_steps_1000_2000.json" 提取 "1000_2000"
+            # From "eval_av_scores_means_steps_1000_2000.json" extract "1000_2000"
             step_info = filename.replace("eval_av_scores_means_steps_", "").replace(".json", "")
             
-            # 合并数据
+            # Merge data
             for score_name, step_data in data.items():
                 for step, category_data in step_data.items():
-                    merged_key = f"{step}"  # 创建唯一键
-                    # merged_key = f"{step}_{step_info}"  # 创建唯一键
+                    merged_key = f"{step}"  # Create unique key
+                    # merged_key = f"{step}_{step_info}"  # Create unique key
                     merged_data[score_name][merged_key] = category_data
                     
         except Exception as e:
             print(f"⚠️ Error reading {step_file}: {e}")
             continue
     
-    # 保存合并后的文件
+    # Save merged file
     merged_file = os.path.join(output_root, "eval_av_scores_means.json")
     with open(merged_file, 'w', encoding='utf-8') as f:
         json.dump(merged_data, f, ensure_ascii=False, indent=4)
     
     print(f"✅ Merged {len(step_files)} files into {merged_file}")
     
-    # 可选：删除原始step文件
+    # Optional: delete original step files
     # for step_file in step_files:
     #     os.remove(step_file)
     #     print(f"🗑️ Removed {step_file}")
@@ -153,7 +153,7 @@ def evaluate_direct_directory(input_dir: str, direct_eval_save_path: str, device
     print(f"⏱️ Duration: {duration}s")
     print(f"🔧 Batch size: {batch_size}")
     
-    # 收集视频
+    # Collect videos
     all_paths = [os.path.join(input_dir, f) for f in os.listdir(input_dir) if f.endswith('.mp4')]
     all_paths = sorted(all_paths)
     if not all_paths:
@@ -166,7 +166,7 @@ def evaluate_direct_directory(input_dir: str, direct_eval_save_path: str, device
     print(f"📋 Video files: {[os.path.basename(p) for p in all_paths[:5]]}{'...' if len(all_paths) > 5 else ''}")
 
 
-    # 运行批量评估并保存CSV
+    # Run batch evaluation and save CSV
     print(f"🚀 Starting audio-video evaluation...")
     output_path = os.path.join(direct_eval_save_path, 'quality_assess_direct.csv')
     print(f"📊 Output CSV: {output_path}")
@@ -183,7 +183,7 @@ def evaluate_direct_directory(input_dir: str, direct_eval_save_path: str, device
     )
     print(f"✅ Audio-video evaluation completed")
 
-    # 计算 AV-Align 分数
+    # Compute AV-Align scores
     print(f"🔄 Computing AV-Align scores...")
     av_align_scores = compute_av_align_for_videos_parallel(all_paths)
     print(f"✅ AV-Align scores computed for {len(av_align_scores)} videos")
@@ -193,12 +193,12 @@ def evaluate_direct_directory(input_dir: str, direct_eval_save_path: str, device
     score_list = ['DeSync', 'IB-Score', 'AV-Align']
     print(f"📊 Computing metrics: {score_list}")
 
-    # 保存每个视频 JSON
+    # Save per-video JSON
     print(f"💾 Saving individual video scores...")
     for i, name in enumerate(scores['names']):
         vid_name = os.path.basename(str(name))
-        # av_align_scores 的键是完整的 basename（带 .mp4），需要确保匹配
-        # 如果 vid_name 不带后缀，尝试添加 .mp4
+        # Keys in av_align_scores are full basenames (with .mp4), need to ensure matching
+        # If vid_name does not have extension, try adding .mp4
         if not vid_name.endswith('.mp4'):
             vid_name_with_ext = vid_name + '.mp4'
         else:
@@ -207,7 +207,7 @@ def evaluate_direct_directory(input_dir: str, direct_eval_save_path: str, device
         vid_score_dict = {}
         for score_name in score_list:
             if score_name == 'AV-Align':
-                # 尝试两种匹配：带后缀和不带后缀
+                # Try both matching: with and without extension
                 av_score = av_align_scores.get(vid_name_with_ext, av_align_scores.get(vid_name, 0.0))
                 vid_score_dict[score_name] = av_score
                 if i < 3:  # Debug first 3
@@ -215,7 +215,7 @@ def evaluate_direct_directory(input_dir: str, direct_eval_save_path: str, device
             else:
                 vid_score_dict[score_name] = scores[score_name][i]
         
-        # 保存时使用原始的 vid_name（可能不带 .mp4）
+        # Save using the original vid_name (may not have .mp4)
         save_name = vid_name if not vid_name.endswith('.mp4') else vid_name[:-4]
         vid_score_path = os.path.join(direct_eval_save_path, f"{save_name}_av_score.json")
         with open(vid_score_path, 'w', encoding='utf-8') as f:
@@ -224,14 +224,14 @@ def evaluate_direct_directory(input_dir: str, direct_eval_save_path: str, device
             print(f"📄 {save_name}: {vid_score_dict}")
     print(f"✅ Saved {len(scores['names'])} individual video score files")
 
-    # 汇总均值并保存总 JSON
+    # Compute summary means and save overall JSON
     print(f"📊 Computing mean scores...")
     from collections import defaultdict
     nested_means = defaultdict(lambda: defaultdict(dict))
     for score_name in score_list:
         if score_name == 'AV-Align':
-            # av_align_scores 包含 'AV-Align' 键存储预计算的平均值，可以直接使用
-            # 或者过滤掉该键重新计算
+            # av_align_scores contains 'AV-Align' key storing pre-computed average, can be used directly
+            # Or filter out that key and recompute
             individual_scores = [v for k, v in av_align_scores.items() if k != 'AV-Align']
             mean_score = float(np.mean(individual_scores)) if individual_scores else 0.0
             print(f"🔍 AV-Align: {len(individual_scores)} videos, mean: {mean_score:.4f}")
@@ -427,7 +427,7 @@ def evaluate_audio_video(
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('-i', "--exp_root", type=str, default=None, help="实验根目录，例如 OpenVeo3-TI2VA-xxx")
+    parser.add_argument('-i', "--exp_root", type=str, default=None, help="Experiment root directory, e.g., OpenVeo3-TI2VA-xxx")
     parser.add_argument('-d', '--dover_opt', type=str,
                         default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'models', 'dover', 'dover.yml'))
     parser.add_argument('--device', type=str, default="cuda")
@@ -471,10 +471,10 @@ if __name__ == '__main__':
     models, dopt = setup_models_and_opts(args.dover_opt, device)
 
 
-    score_list = ['DeSync', 'IB-Score', 'AV-Align']  # 需要保存的分数列表
+    score_list = ['DeSync', 'IB-Score', 'AV-Align']  # List of scores to save
     # step_means = {}
 
-    # 直接目录模式：从指定目录读取视频文件
+    # Direct directory mode: read video files from the specified directory
     if args.input_dir_direct is not None and len(args.input_dir_direct) > 0:
         print(f"🔍 Using direct directory mode with input directory: {args.input_dir_direct}")
         print(f"📊 Computing metrics: {score_list}")
@@ -522,14 +522,14 @@ if __name__ == '__main__':
         step_dirs = all_step_dirs
 
 
-    # ====== 加载 meta JSON ======
+    # ====== Load meta JSON ======
     with open(args.prompt_meta_json, 'r', encoding='utf-8') as f:
         meta_dict = json.load(f)
 
     prompt_categories = {}
     for category, items in meta_dict.items():
-        if isinstance(items, dict):  # 确保是字典
-            # 只收集有 'prompt' 的条目
+        if isinstance(items, dict):  # Ensure it is a dict
+            # Only collect entries with 'prompt'
             prompts = [(k, v['prompt']) for k, v in items.items() if isinstance(v, dict) and 'prompt' in v]
             if prompts:
                 prompt_categories[category] = prompts
@@ -538,7 +538,7 @@ if __name__ == '__main__':
 
     from collections import defaultdict
 
-    # 最终大字典 {score_name: {step: {category: mean, "all": mean}}}
+    # Final master dictionary {score_name: {step: {category: mean, "all": mean}}}
     nested_means = defaultdict(lambda: defaultdict(dict))
 
     for step_dir in tqdm(step_dirs, desc="Processing steps"):
@@ -553,7 +553,7 @@ if __name__ == '__main__':
             category_output_dir = os.path.join(output_step_dir, category)
             os.makedirs(category_output_dir, exist_ok=True)
 
-            # 收集视频路径
+            # Collect video paths
             all_paths = []
             if os.path.exists(category_input_dir):
                 for root, _, files in os.walk(category_input_dir):
@@ -569,7 +569,7 @@ if __name__ == '__main__':
             print(f"📹 Found {len(all_paths)} videos in {category}")
             print(f"📋 Sample videos: {[os.path.basename(p) for p in all_paths[:3]]}{'...' if len(all_paths) > 3 else ''}")
 
-            # 计算 AV-Align 分数
+            # Compute AV-Align scores
             print(f"🔄 Computing AV-Align scores for {len(all_paths)} videos...")
             av_align_scores = compute_av_align_for_videos_parallel(all_paths)
             print(f"✅ AV-Align scores computed for {len(av_align_scores)} videos")
@@ -596,22 +596,22 @@ if __name__ == '__main__':
             print(f"⏱️ Evaluation took {time.time()-start:.2f}s")
             print(f"📊 Scores computed: {list(scores.keys())}")
 
-            # 为每个视频创建包含所有分数的字典
+            # Create a dict containing all scores for each video
             print(f"💾 Saving individual video scores...")
             for i, name in enumerate(scores['names']):
-                vid_name = str(name).split('/')[-1]  # 取文件名
-                # av_align_scores 的键是完整的 basename（带 .mp4），需要确保匹配
-                # 如果 vid_name 不带后缀，尝试添加 .mp4
+                vid_name = str(name).split('/')[-1]  # Take filename
+                # Keys in av_align_scores are full basenames (with .mp4), need to ensure matching
+                # If vid_name does not have extension, try adding .mp4
                 if not vid_name.endswith('.mp4'):
                     vid_name_with_ext = vid_name + '.mp4'
                 else:
                     vid_name_with_ext = vid_name
                 
-                # 为每个视频创建包含所有分数的字典
+                # Create a dict containing all scores for each video
                 vid_score_dict = {}
                 for score_name in score_list:
                     if score_name == 'AV-Align':
-                        # 尝试两种匹配：带后缀和不带后缀
+                        # Try both matching: with and without extension
                         av_score = av_align_scores.get(vid_name_with_ext, av_align_scores.get(vid_name, 0.0))
                         vid_score_dict[score_name] = av_score
                         if i < 3:  # Debug first 3
@@ -619,7 +619,7 @@ if __name__ == '__main__':
                     else:
                         vid_score_dict[score_name] = scores[score_name][i]
                 
-                # 保存单个视频的分数文件
+                # Save individual video score file
                 save_name = vid_name if not vid_name.endswith('.mp4') else vid_name[:-4]
                 vid_score_path = os.path.join(category_output_dir, f"{save_name}_av_score.json")
                 with open(vid_score_path, 'w', encoding='utf-8') as f:
@@ -629,12 +629,12 @@ if __name__ == '__main__':
                     print(f"📄 {save_name}: {vid_score_dict}")
             print(f"✅ Saved {len(scores['names'])} individual video score files")
 
-            # 计算每个分数的均值
+            # Compute mean for each score
             print(f"📊 Computing mean scores for {category}...")
             for score_name in score_list:
                 if score_name == 'AV-Align':
-                    # av_align_scores 包含 'AV-Align' 键存储预计算的平均值
-                    # 过滤掉该键，只计算个别视频分数的均值
+                    # av_align_scores contains 'AV-Align' key storing pre-computed average
+                    # Filter out that key and only compute mean from individual video scores
                     individual_scores = [v for k, v in av_align_scores.items() if k != 'AV-Align']
                     mean_score = float(np.mean(individual_scores)) if individual_scores else 0.0
                     print(f"🔍 AV-Align: {len(individual_scores)} videos, mean: {mean_score:.4f}")
@@ -645,18 +645,18 @@ if __name__ == '__main__':
                 print(f"📈 {score_name} mean: {mean_score:.4f}")
             print(f"✅ Category {category} completed")
 
-        # 在 step 结束后补一个 "all"
+        # After finishing the step, add an "all" entry
         print(f"📊 Computing overall means for {step_dir}...")
         for score_name in score_list:
             step_dict = nested_means[score_name][step_dir]
-            if step_dict:  # 至少有一个 category
+            if step_dict:  # At least one category
                 all_mean = float(np.mean(list(step_dict.values())))
                 step_dict["all"] = all_mean
                 print(f"📈 {score_name} overall mean: {all_mean:.4f}")
         print(f"✅ Step {step_dir} completed")
 
-    # ====== 保存 ======
-    # 检查是否需要添加step信息到文件名
+    # ====== Save ======
+    # Check if step info needs to be added to filename
     if (args.video_save_path_subdir_name == args.video_eval_av_output_subdir_name and 
         args.specific_steps is not None and len(args.specific_steps) > 0):
         steps_str = "_".join(map(str, sorted(args.specific_steps)))
@@ -669,7 +669,7 @@ if __name__ == '__main__':
     with open(mean_json_path, 'w', encoding='utf-8') as f:
         json.dump(nested_means, f, ensure_ascii=False, indent=4)
 
-    # 检查是否需要合并多个step文件
+    # Check if multiple step files need to be merged
     if (args.video_save_path_subdir_name == args.video_eval_av_output_subdir_name and 
         args.specific_steps is not None and len(args.specific_steps) > 0):
         print(f"🔄 Merging step files...")

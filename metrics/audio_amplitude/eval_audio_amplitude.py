@@ -301,15 +301,15 @@ def main():
 
     args = parser.parse_args()
 
-    # Load meta and get categories
-    with open(args.prompt_meta_json, 'r', encoding='utf-8') as f:
-        meta_dict = json.load(f)
-
     # Direct mode
     if args.input_dir_direct is not None and len(args.input_dir_direct) > 0:
         evaluate_direct_directory(args.input_dir_direct)
         import sys
         sys.exit(0)
+
+    # Load meta and get categories
+    with open(args.prompt_meta_json, 'r', encoding='utf-8') as f:
+        meta_dict = json.load(f)
 
     # Step/category mode
     if args.video_eval_audio_output_subdir_name is None:

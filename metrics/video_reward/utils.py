@@ -1,3 +1,4 @@
+import logging
 import os
 import glob
 from dataclasses import dataclass, field
@@ -184,7 +185,7 @@ def load_model_from_checkpoint(
     lora_ckpt = os.path.join(checkpoint_path, "adapter_model.safetensors")
     non_lora_ckpt = os.path.join(checkpoint_path, "non_lora_state_dict.pth")
     if os.path.exists(full_ckpt):
-        model_state_dict = torch.load(full_ckpt, map_location="cpu")
+        model_state_dict = torch.load(full_ckpt, map_location="cpu", weights_only=True)
         # Remap checkpoint keys for peft version compatibility.
         # Differences between old and new peft versions:
         # 1. Visual/merger keys: base_model.model.visual.* -> base_model.model.model.visual.*
@@ -228,7 +229,7 @@ def load_model_from_checkpoint(
         model.load_state_dict(model_state_dict)
     else:
         lora_state_dict = safetensors.torch.load_file(lora_ckpt)
-        non_lora_state_dict = torch.load(non_lora_ckpt, map_location="cpu")
+        non_lora_state_dict = torch.load(non_lora_ckpt, map_location="cpu", weights_only=True)
 
         lora_state_dict = _insert_adapter_name_into_state_dict(lora_state_dict, adapter_name="default", parameter_prefix="lora_")
         

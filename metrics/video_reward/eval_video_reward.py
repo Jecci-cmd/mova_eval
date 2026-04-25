@@ -1,7 +1,6 @@
 import ast
 import json
 import os
-import pdb
 from collections.abc import Mapping
 import pandas as pd
 import torch
@@ -238,15 +237,15 @@ def format_suffix(fps_val, frames_val):
 
 
 def merge_reward_results_files(score_root):
-    """合并多个eval_video_reward_results_steps_*.json文件为eval_video_reward_results_steps_all_step.json"""
+    """Merge multiple eval_video_reward_results_steps_*.json files into eval_video_reward_results_steps_all_step.json"""
     import glob
     from collections import defaultdict
     
-    # 查找所有匹配的step文件
+    # Find all matching step files
     pattern = os.path.join(score_root, "eval_video_reward_results_steps_*.json")
     step_files = glob.glob(pattern)
     
-    # 过滤掉all_step文件本身
+    # Filter out the all_step file itself
     step_files = [f for f in step_files if not f.endswith("_all_step.json")]
     
     if len(step_files) <= 0:
@@ -255,7 +254,7 @@ def merge_reward_results_files(score_root):
     
     print(f"🔄 Found {len(step_files)} step files, merging...")
     
-    # 合并所有数据
+    # Merge all data
     merged_data = {}
     
     for step_file in step_files:
@@ -263,29 +262,29 @@ def merge_reward_results_files(score_root):
             with open(step_file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
             
-            # 提取step信息从文件名
+            # Extract step info from filename
             filename = os.path.basename(step_file)
-            # 从 "eval_video_reward_results_steps_1000_2000.json" 提取 "1000_2000"
+            # From "eval_video_reward_results_steps_1000_2000.json" extract "1000_2000"
             step_info = filename.replace("eval_video_reward_results_steps_", "").replace(".json", "")
             
-            # 合并数据
+            # Merge data
             for step, step_data in data.items():
-                merged_key = f"{step}"  # 创建唯一键
-                # merged_key = f"{step}_{step_info}"  # 创建唯一键
+                merged_key = f"{step}"  # Create unique key
+                # merged_key = f"{step}_{step_info}"  # Create unique key
                 merged_data[merged_key] = step_data
                     
         except Exception as e:
             print(f"⚠️ Error reading {step_file}: {e}")
             continue
     
-    # 保存合并后的文件
+    # Save merged file
     merged_file = os.path.join(score_root, "eval_video_reward_results.json")
     with open(merged_file, 'w', encoding='utf-8') as f:
         json.dump(merged_data, f, ensure_ascii=False, indent=4)
     
     print(f"✅ Merged {len(step_files)} files into {merged_file}")
     
-    # 可选：删除原始step文件
+    # Optional: delete original step files
     # for step_file in step_files:
     #     os.remove(step_file)
     #     print(f"🗑️ Removed {step_file}")
@@ -413,9 +412,9 @@ if __name__ == "__main__":
     import torch
 
     parser = argparse.ArgumentParser()
-    parser.add_argument('-i','--exp_root', type=str, default=None, help="实验根目录")
+    parser.add_argument('-i','--exp_root', type=str, default=None, help="Experiment root directory")
     parser.add_argument("--prompt_meta_json", type=str, default=None, help="Path to input meta JSON template")
-    parser.add_argument('--reward_model', type=str, default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'checkpoints'), help="Reward model 目录")
+    parser.add_argument('--reward_model', type=str, default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'checkpoints'), help="Reward model directory")
     parser.add_argument('--reward_step', type=int, default=11352, help="Reward model checkpoint step")
     parser.add_argument('--device', type=str, default='cuda:0')
 
@@ -449,7 +448,7 @@ if __name__ == "__main__":
     else:
         print(f"🎞️ Auto-detect FPS/frames per video")
 
-    # 加载 reward 模型
+    # Load reward model
     print(f"🔧 Loading reward model from: {args.reward_model}")
     print(f"🔧 Checkpoint step: {args.reward_step}")
     inferencer = VideoVLMRewardInference(load_from_pretrained=args.reward_model, load_from_pretrained_step=args.reward_step, device=device, dtype=dtype)
@@ -463,7 +462,7 @@ if __name__ == "__main__":
         import sys
         sys.exit(1)
 
-    # 直接目录模式：从指定目录读取 generation_state.json 的 jobs 来决定视频与 prompt
+    # Direct directory mode: read generation_state.json jobs from the specified directory to determine videos and prompts
     if args.input_dir_direct is not None and len(args.input_dir_direct) > 0:
         print(f"🔍 Using direct directory mode with input directory: {args.input_dir_direct}")
         input_dir = args.input_dir_direct
@@ -483,17 +482,15 @@ if __name__ == "__main__":
 
 
 
-    # 加载 meta_json
+    # Load meta_json
     with open(args.prompt_meta_json, 'r', encoding='utf-8') as f:
         meta_dict = json.load(f)
 
     prompt_categories = {}  # {category: [(meta_id, prompt_text)]}
-    for category in ["movie","shot-effect","anime","sports","games","multi-speaker","others",
-    "short_prompt", "long_prompt", "percussive_prompt", "melody_prompt","rhythmic_cinematic_prompt","set1","set2","set3"]:
-        if category in meta_dict:
-            prompt_categories[category] = [(k, v['prompt']) for k, v in meta_dict[category].items()]
+    for category in meta_dict:
+        prompt_categories[category] = [(k, v['prompt']) for k, v in meta_dict[category].items()]
 
-    # 遍历实验目录中的各 step
+    # Iterate over each step in the experiment directory
 
     if args.video_eval_video_quality_output_subdir_name is None:
         args.video_eval_video_quality_output_subdir_name = args.video_save_path_subdir_name
@@ -525,7 +522,7 @@ if __name__ == "__main__":
             if step_dir_name in all_steps:
                 steps.append(step_dir_name)
             elif step_dir_name_padded in all_steps:
-                # 兼容6位补零格式（如 MoVA 480p 推理输出）
+                # Compatible with 6-digit zero-padded format (e.g., MoVA 480p inference output)
                 steps.append(step_dir_name_padded)
             else:
                 print(f"⚠️ Warning: Step directory {step_dir_name} not found in {eval_root}")
@@ -550,8 +547,7 @@ if __name__ == "__main__":
         os.makedirs(step_score_path, exist_ok=True)
 
         step_results = {}
-        for category in ["movie","shot-effect","anime","sports","games","multi-speaker","others",
-    "short_prompt", "long_prompt", "percussive_prompt", "melody_prompt","rhythmic_cinematic_prompt","set1","set2","set3"]:
+        for category in meta_dict:
             category_path = os.path.join(step_path, category)
             if not os.path.exists(category_path):
                 print(f"[DEBUG] Step {step}, category {category} path does not exist: {category_path}")
@@ -599,7 +595,7 @@ if __name__ == "__main__":
 
             batch_size = args.batch_size
 
-            # 执行 reward 评测
+            # Run reward evaluation
             from tqdm import tqdm
             all_rewards = []
             per_video_suffix = {}
@@ -645,7 +641,7 @@ if __name__ == "__main__":
                 if len(all_rewards) > 0:
                     print(f"📊 Sample reward: {all_rewards[0]}")
 
-            # 保存每个视频的 reward
+            # Save per-video reward
             category_score_path = os.path.join(step_score_path, category)
             os.makedirs(category_score_path, exist_ok=True)
             for vid_path, vid_name, reward in zip(videos, video_names, all_rewards):
@@ -657,7 +653,7 @@ if __name__ == "__main__":
                 with open(vid_score_path, 'w', encoding='utf-8') as f:
                     json.dump(reward, f, ensure_ascii=False, indent=4)
 
-            # 计算类别均值
+            # Compute category means
             mean_reward = {
                 'VQ': sum(r['VQ'] for r in all_rewards)/len(all_rewards),
                 'MQ': sum(r['MQ'] for r in all_rewards)/len(all_rewards),
@@ -665,7 +661,7 @@ if __name__ == "__main__":
             }
             step_results[category] = mean_reward
 
-        # 计算 all 类别均值
+        # Compute means across all categories
         all_cat_rewards = [v for k, v in step_results.items() if k != 'all']
         if all_cat_rewards:
             step_results['all'] = {
@@ -680,9 +676,9 @@ if __name__ == "__main__":
             print(f"⚠️ Step {step} produced no category scores.")
         print(f"✅ Step {step} completed")
 
-    # 保存 step 汇总分数 JSON
+    # Save step summary scores JSON
     print(f"\n💾 Saving results...")
-    # 检查是否需要添加step信息到文件名
+    # Check if step info needs to be added to filename
     if (args.video_save_path_subdir_name == args.video_eval_video_quality_output_subdir_name and 
         args.specific_steps is not None and len(args.specific_steps) > 0):
         steps_str = "_".join(map(str, sorted(args.specific_steps)))
@@ -697,7 +693,7 @@ if __name__ == "__main__":
     if len(all_results) == 0:
         print("⚠️ Final results are empty. Usually this means no valid step/category/video was matched.")
 
-    # 检查是否需要合并多个step文件
+    # Check if multiple step files need to be merged
     if (args.video_save_path_subdir_name == args.video_eval_video_quality_output_subdir_name and 
         args.specific_steps is not None and len(args.specific_steps) > 0):
         print(f"🔄 Merging step files...")

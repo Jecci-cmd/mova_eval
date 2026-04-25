@@ -414,13 +414,15 @@ This toolkit includes code from the following open-source projects:
 
 - **PyTorchVideo** (Meta) - Apache 2.0 - Video understanding models
 - **LAION-CLAP** - MIT - Contrastive language-audio pretraining
-- **ImageBind** (Meta) - CC-BY-NC - Multi-modal embedding
+- **ImageBind** (Meta) - CC-BY-NC-4.0 - Multi-modal embedding
 - **Wav2Lip** - BSD-3-Clause - Lip sync generation and evaluation
 - **DOVER** - Apache 2.0 - Video quality assessment
 - **DNSMOS** - MIT - Deep noise suppression MOS
 - **Synchformer** - Apache 2.0 - Audio-video synchronization
 
 Please refer to each component's directory for specific license terms.
+
+> **Note on licensing:** While this toolkit is released under Apache 2.0, the ImageBind component uses CC-BY-NC-4.0, which restricts commercial use. If you plan to use this toolkit commercially, you must exclude the ImageBind-based metric (IB-Score) or obtain a separate license for ImageBind.
 
 ## Citation
 

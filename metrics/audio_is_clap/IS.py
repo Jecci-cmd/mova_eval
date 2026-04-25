@@ -25,7 +25,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # Config
 # ======================
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-sr = 32000  # PANNs 预训练要求 32k
+sr = 32000  # PANNs pretrained model requires 32kHz
 SOFTMAX_TEMPERATURE = 1.0
 
 
@@ -41,7 +41,7 @@ def load_audio_files(directory, sr=32000):
             wav, fs = torchaudio.load(path)
             if fs != sr:
                 wav = torchaudio.transforms.Resample(fs, sr)(wav)
-            wav = wav.mean(dim=0)  # 转 mono
+            wav = wav.mean(dim=0)  # Convert to mono
             audio_data.append(wav)
             names.append(file)
     print(f"[DEBUG] Loaded {len(audio_data)} audio files from {directory}")
@@ -49,11 +49,11 @@ def load_audio_files(directory, sr=32000):
 
 
 # ======================
-# 2) Cnn14 (panns-inference 封装)
+# 2) Cnn14 (panns-inference wrapper)
 # ======================
 class Cnn14Extractor:
     def __init__(self):
-        # 使用 panns_inference 封装器
+        # Use panns_inference wrapper
 
         model_path = os.path.join(SCRIPT_DIR, 'pann_home', 'Cnn14_mAP=0.431.pth')
         # model = panns_inference.AudioTagging(checkpoint_path=model_path, device=device)
@@ -73,7 +73,7 @@ class Cnn14Extractor:
         return x
 
     def __call__(self, x, temperature=1.0):
-        # 转 numpy 给 panns_inference
+        # Convert to numpy for panns_inference
         x = self._ten_seconds(x).cpu().numpy()
         out = self.model.inference(x)
         
@@ -143,7 +143,7 @@ def main():
             print(line.strip())
             f.write(line)
 
-    print(f"\n评估完成，结果已保存到 {log_path}")
+    print(f"\nEvaluation complete, results saved to {log_path}")
 
 
 if __name__ == "__main__":

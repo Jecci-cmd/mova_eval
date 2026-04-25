@@ -67,7 +67,7 @@ def extract_numeric_prefix(filename: str) -> str:
 
 
 def build_id_to_prompt_from_meta(meta_dict: Dict) -> Dict[str, str]:
-    """构建从meta ID到prompt的映射"""
+    """Build mapping from meta ID to prompt"""
     id_to_prompt: Dict[str, str] = {}
     for category, items in meta_dict.items():
         if isinstance(items, dict):
@@ -78,23 +78,23 @@ def build_id_to_prompt_from_meta(meta_dict: Dict) -> Dict[str, str]:
 
 
 def build_filename_to_prompt_mapping(id_to_prompt: Dict[str, str], video_files: List[str]) -> Dict[str, str]:
-    """1127修改：直接从完整文件名到prompt的映射"""
+    """1127 revision: direct mapping from full filename to prompt"""
     filename_to_prompt = {}
     
     for video_file in video_files:
-        filename = os.path.splitext(os.path.basename(video_file))[0]  # 去除扩展名
+        filename = os.path.splitext(os.path.basename(video_file))[0]  # Remove extension
         
         matched_prompt = None
         
-        # 直接使用meta ID匹配 (clip_xxx开头)
+        # Match directly using meta ID (starting with clip_xxx)
         for meta_id in id_to_prompt.keys():
             if filename.startswith(meta_id):
                 matched_prompt = id_to_prompt[meta_id]
                 break
         
-        # 从文件名中提取clip ID部分
+        # Extract clip ID portion from filename
         if matched_prompt is None:
-            # 匹配 "clip_xxx" 格式
+            # Match "clip_xxx" format
             import re
             clip_match = re.search(r'(clip_[a-f0-9]+)', filename)
             if clip_match:
@@ -102,21 +102,21 @@ def build_filename_to_prompt_mapping(id_to_prompt: Dict[str, str], video_files: 
                 if clip_id in id_to_prompt:
                     matched_prompt = id_to_prompt[clip_id]
         
-        # 从文件名中提取数字前缀
+        # Extract numeric prefix from filename
         if matched_prompt is None:
             numeric_prefix = extract_numeric_prefix(filename)
             if numeric_prefix and numeric_prefix in id_to_prompt:
                 matched_prompt = id_to_prompt[numeric_prefix]
         
-        # 调试输出
+        # Debug output
         if matched_prompt is None:
-            print(f"[DEBUG] 文件 '{filename}' 无法匹配任何meta ID")
-            print(f"[DEBUG] 可用的meta ID示例: {list(id_to_prompt.keys())[:5]}")  # 显示前5个
+            print(f"[DEBUG] File '{filename}' could not match any meta ID")
+            print(f"[DEBUG] Available meta ID examples: {list(id_to_prompt.keys())[:5]}")  # Show first 5
         
         if matched_prompt:
             filename_to_prompt[filename] = matched_prompt
         else:
-            print(f"[WARN] 无法为文件 {filename} 找到对应的prompt")
+            print(f"[WARN] Could not find matching prompt for file {filename}")
     
     return filename_to_prompt
 
@@ -132,11 +132,11 @@ def setup_models() -> Tuple[Cnn14Extractor, laion_clap.CLAP_Module]:
     clap_ckpt = "630k-audioset-fusion-best.pt"
 
     if os.path.isdir(roberta_local):
-        print(f"[INFO] 使用本地 roberta-base: {roberta_local}")
+        print(f"[INFO] Using local roberta-base: {roberta_local}")
         tokenizer = RobertaTokenizer.from_pretrained(roberta_local, local_files_only=True)
         text_encoder = RobertaModel.from_pretrained(roberta_local, local_files_only=True).to(device)
     else:
-        print("[WARN] 未找到本地 roberta-base，改为从 HuggingFace Hub 下载 'roberta-base'")
+        print("[WARN] Local roberta-base not found, falling back to HuggingFace Hub download 'roberta-base'")
         tokenizer = RobertaTokenizer.from_pretrained("roberta-base")
         text_encoder = RobertaModel.from_pretrained("roberta-base").to(device)
 
@@ -152,7 +152,7 @@ def setup_models() -> Tuple[Cnn14Extractor, laion_clap.CLAP_Module]:
 
 
 def precompute_text_embeddings(clap_model, prompts: List[str]) -> Dict[str, torch.Tensor]:
-    """预计算所有prompt的text embeddings"""
+    """Pre-compute text embeddings for all prompts"""
     print("Extracting text embeddings from prompts...")
     text_embs: Dict[str, torch.Tensor] = {}
     for prompt in tqdm(prompts, desc="Computing text embeddings"):
@@ -177,13 +177,13 @@ def evaluate_video_list(
     all_is_preds: List[np.ndarray] = []
     clap_scores: Dict[str, float] = {}
 
-    # 构建文件名到prompt的映射
+    # Build filename-to-prompt mapping
     filename_to_prompt = build_filename_to_prompt_mapping(id_to_prompt, video_paths)
     
-    # 收集所有唯一的prompt
+    # Collect all unique prompts
     unique_prompts = list(set(filename_to_prompt.values()))
     
-    # 预计算所有prompt的text embeddings
+    # Pre-compute text embeddings for all prompts
     text_embs = precompute_text_embeddings(clap_model, unique_prompts)
 
     for video_path in tqdm(video_paths, desc="Evaluating videos (IS+CLAP)"):
@@ -191,11 +191,11 @@ def evaluate_video_list(
             continue
         
         fname = os.path.basename(video_path)
-        filename_key = os.path.splitext(fname)[0]  # 去除扩展名的完整文件名
+        filename_key = os.path.splitext(fname)[0]  # Full filename without extension
         
-        # 检查是否有对应的prompt
+        # Check if there is a matching prompt
         if filename_key not in filename_to_prompt:
-            print(f"[WARN] {fname} 无匹配 prompt，跳过 CLAP")
+            print(f"[WARN] {fname} has no matching prompt, skipping CLAP")
             # Still compute IS for inclusion in IS set
             try:
                 audio = extract_audio_from_video_memory(video_path, target_sr=sample_rate)
@@ -203,13 +203,13 @@ def evaluate_video_list(
                 prob = is_model(wav_tensor).squeeze().detach().cpu().numpy()
                 all_is_preds.append(prob)
             except Exception as e:
-                print(f"[WARN] 处理 {fname} 时发生错误（IS 阶段）：{e}")
+                print(f"[WARN] Error processing {fname} (IS stage): {e}")
             continue
 
         try:
             audio = extract_audio_from_video_memory(video_path, target_sr=sample_rate)
         except Exception as e:
-            print(f"[WARN] 提取音频失败 {fname}: {e}")
+            print(f"[WARN] Failed to extract audio for {fname}: {e}")
             continue
 
         # IS
@@ -218,7 +218,7 @@ def evaluate_video_list(
             prob = is_model(wav_tensor).squeeze().detach().cpu().numpy()
             all_is_preds.append(prob)
         except Exception as e:
-            print(f"[WARN] 计算 IS 失败 {fname}: {e}")
+            print(f"[WARN] Failed to compute IS for {fname}: {e}")
 
         # CLAP
         try:
@@ -227,7 +227,7 @@ def evaluate_video_list(
             clap_val = clap_single_score(clap_model, text_emb, audio, sr)
             clap_scores[video_path] = clap_val
         except Exception as e:
-            print(f"[WARN] 计算 CLAP 失败 {fname}: {e}")
+            print(f"[WARN] Failed to compute CLAP for {fname}: {e}")
 
     if len(all_is_preds) == 0:
         is_score = 0.0

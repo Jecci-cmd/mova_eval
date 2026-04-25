@@ -364,23 +364,19 @@ def main():
 
     args = parser.parse_args()
 
-    # Load meta and get categories
-    with open(args.prompt_meta_json, 'r', encoding='utf-8') as f:
-        meta_dict = json.load(f)
-
     # Get script directory for model paths
     script_dir = os.path.dirname(os.path.abspath(__file__))
     p808_model_path = os.path.join(script_dir, 'DNSMOS', 'model_v8.onnx')
-    
+
     if args.personalized_MOS:
         primary_model_path = os.path.join(script_dir, 'pDNSMOS', 'sig_bak_ovr.onnx')
     else:
         primary_model_path = os.path.join(script_dir, 'DNSMOS', 'sig_bak_ovr.onnx')
-    
+
     print(f"🔧 Loading DNSMOS models...")
     print(f"  Primary model: {primary_model_path}")
     print(f"  P808 model: {p808_model_path}")
-    
+
     # Initialize ComputeScore
     compute_score = ComputeScore(primary_model_path, p808_model_path, use_gpu=args.use_gpu)
     print(f"✅ Models loaded successfully")
@@ -390,6 +386,10 @@ def main():
         evaluate_direct_directory(args.input_dir_direct, compute_score, args.personalized_MOS)
         import sys
         sys.exit(0)
+
+    # Load meta and get categories
+    with open(args.prompt_meta_json, 'r', encoding='utf-8') as f:
+        meta_dict = json.load(f)
 
     # Step/category mode
     if args.video_eval_audio_output_subdir_name is None:

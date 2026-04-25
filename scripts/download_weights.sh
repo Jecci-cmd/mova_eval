@@ -158,7 +158,7 @@ if [ "$DOWNLOAD_AUDIO_IS_CLAP" -eq 1 ]; then
     echo ">>> Downloading Audio IS + CLAP model weights..."
     PANN_DIR="$REPO_ROOT/metrics/audio_is_clap/pann_home"
     CLAP_DIR="$REPO_ROOT/metrics/audio_is_clap/clap_ckpt"
-    ROBERTA_DIR="$REPO_ROOT/metrics/audio_is_clap/roberta-base"
+    ROBERTA_DIR="$REPO_ROOT/models/roberta-base"
     mkdir -p "$PANN_DIR" "$CLAP_DIR" "$ROBERTA_DIR"
 
     # PANNs Cnn14 checkpoint
