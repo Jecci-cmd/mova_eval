@@ -57,3 +57,6 @@ Thumbs.db
 *公共可见*
 *_Grid.csv
 .sii/ide-port
+
+# Prompt files with local paths (users should create their own)
+verse_bench_prompts.json

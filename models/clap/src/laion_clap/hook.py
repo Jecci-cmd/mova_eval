@@ -22,13 +22,23 @@ BASE_DIR = os.environ.get("HF_HOME", os.path.join(os.path.expanduser("~"), ".cac
 if not os.path.isdir(os.path.join(BASE_DIR, "models--roberta-base")) and os.path.isdir(os.path.join(BASE_DIR, "hub", "models--roberta-base")):
     BASE_DIR = os.path.join(BASE_DIR, "hub")
 
+# Local model directories within the repo (relative to this file)
+_LOCAL_MODELS_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'models')
+
 def get_snapshot_path(model_dir):
+    # First, check local models directory in the repo
+    if model_dir == "models--roberta-base":
+        local_path = os.path.join(_LOCAL_MODELS_ROOT, "roberta-base")
+        if os.path.isdir(local_path) and os.listdir(local_path):
+            return local_path
+    # Then check HF cache
     model_path = os.path.join(BASE_DIR, model_dir)
     snapshot_dir = os.path.join(model_path, "snapshots")
-    subdirs = os.listdir(snapshot_dir)
-    if not subdirs:
-        raise FileNotFoundError(f"No snapshot found in {snapshot_dir}")
-    return os.path.join(snapshot_dir, subdirs[0])  # 默认取第一个 hash
+    if os.path.isdir(snapshot_dir):
+        subdirs = os.listdir(snapshot_dir)
+        if subdirs:
+            return os.path.join(snapshot_dir, subdirs[0])
+    raise FileNotFoundError(f"Model {model_dir} not found in local paths or HF cache")
 
 # bert_tokenizer = BertTokenizer.from_pretrained(get_snapshot_path("models--bert-base-uncased"), local_files_only=True)
 # roberta_tokenizer = RobertaTokenizer.from_pretrained()

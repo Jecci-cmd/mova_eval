@@ -11,27 +11,27 @@
 #   5. Audio IS + CLAP Score
 #   6. Lip Sync (LSE-D, LSE-C)
 #
-# Two usage modes:
+# Usage:
+#   bash run_eval.sh \
+#     --checkpoint_dir /path/to/experiment \
+#     --video_save_path_subdir_name eval_video_8s \
+#     --prompt_meta_json /path/to/benchmark.json \
+#     --video_second 8
 #
-# Mode 1 - Infer + Eval (full pipeline: checkpoint → inference → evaluation):
-#   Run model inference then evaluate the generated videos:
-#     bash run_eval.sh \
-#       --checkpoint_dir /path/to/experiment \
-#       --video_save_path_subdir_name eval_video_8s \
-#       --prompt_meta_json /path/to/benchmark.json \
-#       --video_second 8 \
-#       --infer_script /path/to/infer_script.sh \
-#       --specific_steps 105000
+# Options:
+#   --specific_steps 105000       Evaluate specific step(s)
+#   --eval_type eval              eval / without_lip / lip_only / amp_only / video_only
+#   --resume                      Skip already-completed metrics
+#   --offline                     Force offline mode (no HuggingFace downloads)
+#   -h, --help                    Show this help
 #
-# Mode 2 - Eval Only (evaluate existing inference results):
-#   Evaluate videos already in a directory with step/category/ layout:
-#     bash run_eval.sh \
-#       --input_dir /path/to/experiment/eval_video_8s \
-#       --prompt_meta_json /path/to/benchmark.json \
-#       --video_second 8 \
-#       --specific_steps 105000
-#
-# Environment variables can also be used (command-line args take precedence).
+# Environment variables (override defaults):
+#   PYTHON_VIDEO_REWARD           Python for VideoReward metric
+#   PYTHON_AV_QUALITY             Python for AV Quality + Lip Sync
+#   PYTHON_AUDIO_QUALITY          Python for Audio IS + CLAP
+#   PYTHON_DNSMOS                 Python for DNSMOS + Audio Amplitude
+#   QWEN2VL_LOCAL_PATH            Local path to Qwen2-VL-2B-Instruct
+#   TORCH_HOME                    Root dir for torch model caches (ImageBind, etc.)
 # ======================================
 
 # Track failures across metrics
@@ -42,44 +42,34 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # ----- Default Python interpreters -----
+# Each metric group can use a separate conda/virtual environment.
+# Set PYTHON_* environment variables to override, or source scripts/set_env.sh.
 PYTHON_VIDEO_REWARD="${PYTHON_VIDEO_REWARD:-python}"
 PYTHON_AV_QUALITY="${PYTHON_AV_QUALITY:-python}"
 PYTHON_AUDIO_QUALITY="${PYTHON_AUDIO_QUALITY:-python}"
 PYTHON_DNSMOS="${PYTHON_DNSMOS:-python}"
-PYTHON_AUDIO_AMPLITUDE="${PYTHON_AUDIO_AMPLITUDE:-python}"
-PYTHON_LIP_QUALITY="${PYTHON_LIP_QUALITY:-python}"
+PYTHON_AUDIO_AMPLITUDE="${PYTHON_AUDIO_AMPLITUDE:-$PYTHON_DNSMOS}"
+PYTHON_LIP_QUALITY="${PYTHON_LIP_QUALITY:-$PYTHON_AV_QUALITY}"
 
-# ----- Script paths (relative to repo) -----
-SCRIPT_VIDEO_REWARD="$REPO_ROOT/metrics/video_reward/eval_video_reward.py"
-SCRIPT_AV_QUALITY="$REPO_ROOT/metrics/av_quality/eval_av_quality.py"
-SCRIPT_AUDIO_QUALITY="$REPO_ROOT/metrics/audio_is_clap/eval_audio_is_clap.py"
-SCRIPT_LIP_QUALITY="$REPO_ROOT/models/wav2lip/evaluation/syncnet_python/eval_lip_sync.py"
-SCRIPT_DNSMOS="$REPO_ROOT/metrics/dnsmos/eval_dnsmos.py"
-SCRIPT_AUDIO_AMPLITUDE="$REPO_ROOT/metrics/audio_amplitude/eval_audio_amplitude.py"
+# ----- Script paths (original proven scripts) -----
+SCRIPT_VIDEO_REWARD="$REPO_ROOT/metrics/video_reward/inference_demo_old_without_hash_without_multinode.py"
+SCRIPT_AV_QUALITY="$REPO_ROOT/metrics/av_quality/quality_assess_eval_demo_old_without_hash_without_multinode.py"
+SCRIPT_AUDIO_QUALITY="$REPO_ROOT/metrics/audio_is_clap/eval_audio_score_without_multinode_revised1127.py"
+SCRIPT_LIP_QUALITY="$REPO_ROOT/models/wav2lip/evaluation/syncnet_python/eval_lip_score_without_multinode_zzy.py"
+SCRIPT_DNSMOS="$REPO_ROOT/metrics/dnsmos/eval_dnsmos_without_multinode.py"
+SCRIPT_AUDIO_AMPLITUDE="$REPO_ROOT/metrics/audio_amplitude/eval_audio_amplitude_without_multinode.py"
 
-# ----- Required parameters (defaults from env vars) -----
+# ----- Required parameters -----
 CHECKPOINT_DIR="${CHECKPOINT_DIR:-}"
 VIDEO_SAVE_PATH_SUBDIR_NAME="${VIDEO_SAVE_PATH_SUBDIR_NAME:-}"
 PROMPT_META_JSON="${PROMPT_META_JSON:-}"
-VIDEO_SECOND="${VIDEO_SECOND:-}"
-
-# ----- Inference parameters -----
-INFER_SCRIPT="${INFER_SCRIPT:-}"
-
-# ----- Eval-only mode parameter -----
-INPUT_DIR="${INPUT_DIR:-}"
+VIDEO_SECOND="${VIDEO_SECOND:-8}"
 
 # ----- Optional parameters -----
 EVAL_TYPE="${EVAL_TYPE:-eval}"
 SPECIFIC_STEPS="${SPECIFIC_STEPS:-}"
-MAX_EXEC_COUNT="${MAX_EXEC_COUNT:-}"
 RESUME="${RESUME:-}"
 VIDEO_REWARD_FPS="${VIDEO_REWARD_FPS:-2}"
-AV_QUALITY_DURATION="${AV_QUALITY_DURATION:-8.0}"
-AV_QUALITY_BATCH_SIZE="${AV_QUALITY_BATCH_SIZE:-16}"
-
-# Extra args to pass through to the inference script
-INFER_EXTRA_ARGS="${INFER_EXTRA_ARGS:-}"
 
 # ----- Parse command-line arguments -----
 while [ $# -gt 0 ]; do
@@ -92,48 +82,28 @@ while [ $# -gt 0 ]; do
     --prompt_meta_json)   PROMPT_META_JSON="$2"; shift 2 ;;
     --video_second=*)     VIDEO_SECOND="${1#*=}"; shift ;;
     --video_second)       VIDEO_SECOND="$2"; shift 2 ;;
-    --infer_script=*)     INFER_SCRIPT="${1#*=}"; shift ;;
-    --infer_script)       INFER_SCRIPT="$2"; shift 2 ;;
-    --input_dir=*)        INPUT_DIR="${1#*=}"; shift ;;
-    --input_dir)          INPUT_DIR="$2"; shift 2 ;;
     --specific_steps=*)   SPECIFIC_STEPS="${1#*=}"; shift ;;
     --specific_steps)     SPECIFIC_STEPS="$2"; shift 2 ;;
     --eval_type=*)        EVAL_TYPE="${1#*=}"; shift ;;
     --eval_type)          EVAL_TYPE="$2"; shift 2 ;;
-    --max_exec_count=*)   MAX_EXEC_COUNT="${1#*=}"; shift ;;
-    --max_exec_count)     MAX_EXEC_COUNT="$2"; shift 2 ;;
     --resume)             RESUME=1; shift ;;
     --video_reward_fps=*) VIDEO_REWARD_FPS="${1#*=}"; shift ;;
-    --av_quality_duration=*) AV_QUALITY_DURATION="${1#*=}"; shift ;;
-    --av_quality_batch_size=*) AV_QUALITY_BATCH_SIZE="${1#*=}"; shift ;;
-    --infer_extra_args=*) INFER_EXTRA_ARGS="${1#*=}"; shift ;;
-    --infer_extra_args)   INFER_EXTRA_ARGS="$2"; shift 2 ;;
     --offline)            MOVA_EVAL_OFFLINE=1; shift ;;
     -h|--help)
       echo "Usage: $0 [options]"
       echo ""
-      echo "Mode 1 - Infer + Eval (full pipeline: checkpoint → inference → evaluation):"
+      echo "Required:"
       echo "  --checkpoint_dir <path>                Checkpoint root directory"
       echo "  --video_save_path_subdir_name <name>   Video save subdirectory name"
       echo "  --prompt_meta_json <path>              Nested benchmark prompt JSON"
-      echo "  --video_second <int>                   Video duration in seconds"
-      echo "  --infer_script <path>                  Inference script to run (required)"
-      echo ""
-      echo "Mode 2 - Eval Only (evaluate existing inference results):"
-      echo "  --input_dir <path>                     Directory with step/category/ layout"
-      echo "  --prompt_meta_json <path>              Nested benchmark prompt JSON"
-      echo "  --video_second <int>                   Video duration in seconds"
+      echo "  --video_second <int>                   Video duration in seconds (default: 8)"
       echo ""
       echo "Optional:"
       echo "  --specific_steps <steps>               Comma-separated step numbers"
       echo "  --eval_type <type>                     eval / without_lip / lip_only / amp_only / video_only"
       echo "  --video_reward_fps <fps>               FPS for VideoReward sampling (default: 2)"
-      echo "  --av_quality_duration <sec>            Duration for AV quality eval (default: 8.0)"
-      echo "  --av_quality_batch_size <n>            Batch size for AV quality (default: 16)"
-      echo "  --max_exec_count <n>                   Max evaluations (debug)"
       echo "  --resume                               Skip already-completed metrics"
-      echo "  --infer_extra_args <args>              Extra args to pass to inference script"
-      echo "  --offline                              Force offline mode (no HuggingFace downloads)"
+      echo "  --offline                              Force offline mode"
       echo "  -h, --help                             Show this help"
       exit 0
       ;;
@@ -141,45 +111,29 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# ----- Determine mode and validate parameters -----
-MODE=""
+# ----- Validate required parameters -----
+if [ -z "$CHECKPOINT_DIR" ] || [ -z "$VIDEO_SAVE_PATH_SUBDIR_NAME" ] || [ -z "$PROMPT_META_JSON" ]; then
+    echo "Error: --checkpoint_dir, --video_save_path_subdir_name, and --prompt_meta_json are required." >&2
+    exit 1
+fi
 
-if [ -n "$INPUT_DIR" ]; then
-    # Eval-only mode: just need input_dir pointing to results
-    MODE="eval_only"
-elif [ -n "$CHECKPOINT_DIR" ] && [ -n "$VIDEO_SAVE_PATH_SUBDIR_NAME" ]; then
-    if [ -z "$INFER_SCRIPT" ]; then
-        echo "Error: infer+eval mode requires --infer_script." >&2
-        echo "       Use --input_dir to evaluate existing results without inference." >&2
-        exit 1
-    fi
-    if [ ! -f "$INFER_SCRIPT" ]; then
-        echo "Error: Inference script not found: $INFER_SCRIPT" >&2
-        exit 1
-    fi
-    MODE="infer_eval"
-else
-    echo "Error: Must specify either:" >&2
-    echo "  --input_dir <path>                    (eval-only mode)" >&2
-    echo "  --checkpoint_dir + --video_save_path_subdir_name + --infer_script  (infer+eval mode)" >&2
+if [ ! -f "$PROMPT_META_JSON" ]; then
+    echo "Error: prompt_meta_json not found: $PROMPT_META_JSON" >&2
     exit 1
 fi
 
 # Set ulimit for many open files
 ulimit -n 65535 2>/dev/null || true
 
-# Offline mode: set to 1 to force all models to load from local paths only.
-# Default is 0 (online) so that missing weights are auto-downloaded on first use.
-# Set MOVA_EVAL_OFFLINE=1 or pass --offline to enable offline mode.
+# Offline mode
 MOVA_EVAL_OFFLINE="${MOVA_EVAL_OFFLINE:-0}"
 if [ "$MOVA_EVAL_OFFLINE" -eq 1 ]; then
     export TRANSFORMERS_OFFLINE=1
     export HF_HUB_OFFLINE=1
 fi
 
-# Local Qwen2-VL model path for VideoReward (set QWEN2VL_LOCAL_PATH if not in default location)
+# Local Qwen2-VL model path for VideoReward
 if [ -z "$QWEN2VL_LOCAL_PATH" ]; then
-    # Auto-detect: look for Qwen2-VL-2B-Instruct alongside the repo
     _qwen_candidates=(
         "$REPO_ROOT/models/Qwen2-VL-2B-Instruct"
     )
@@ -222,315 +176,243 @@ case "$EVAL_TYPE" in
         ;;
 esac
 
-# ----- Resolve step directories -----
-resolve_step_dir() {
-    local input_root="$1"
-    local step="$2"
-    if [ -d "$input_root/step_$step" ]; then
-        echo "step_$step"
-    elif [ -d "$input_root/step_$(printf "%06d" $step)" ]; then
-        echo "step_$(printf "%06d" $step)"
-    else
-        echo ""
-    fi
-}
+# ----- Build common args -----
+EXP_ROOT="${CHECKPOINT_DIR%/}"
 
-# ----- Resolve input root -----
-if [ "$MODE" = "eval_only" ]; then
-    INPUT_ROOT="${INPUT_DIR%/}"
-else
-    INPUT_ROOT="${CHECKPOINT_DIR%/}/${VIDEO_SAVE_PATH_SUBDIR_NAME}"
-fi
-
-# ===== Inference phase (infer+eval mode only) =====
-if [ "$MODE" = "infer_eval" ]; then
-    echo "========================================"
-    echo "Phase 1: Model Inference"
-    echo "========================================"
-    echo "Checkpoint:      $CHECKPOINT_DIR"
-    echo "Video subdir:    $VIDEO_SAVE_PATH_SUBDIR_NAME"
-    echo "Prompt JSON:     $PROMPT_META_JSON"
-    echo "Infer script:    $INFER_SCRIPT"
-    echo "========================================"
-
-    # Build inference command
-    INFER_CMD="bash $INFER_SCRIPT"
-    INFER_CMD+=" --checkpoint_dir $CHECKPOINT_DIR"
-    INFER_CMD+=" --prompt_meta_json $PROMPT_META_JSON"
-    INFER_CMD+=" --output_subdir $VIDEO_SAVE_PATH_SUBDIR_NAME"
-
-    if [ -n "$VIDEO_SECOND" ]; then
-        # Pass video_second as num_frames hint if the script supports it
-        # (most inference scripts use --num_frames or derive from --video_second)
-        INFER_CMD+=" --video_second $VIDEO_SECOND"
-    fi
-
-    if [ -n "$SPECIFIC_STEPS" ]; then
-        INFER_CMD+=" --specific_steps $SPECIFIC_STEPS"
-    fi
-
-    # Append any extra args
-    if [ -n "$INFER_EXTRA_ARGS" ]; then
-        INFER_CMD+=" $INFER_EXTRA_ARGS"
-    fi
-
-    echo ""
-    echo "Running inference command:"
-    echo "$INFER_CMD"
-    echo ""
-
-    if eval "$INFER_CMD"; then
-        echo ""
-        echo "[OK] Inference completed successfully"
-    else
-        echo ""
-        echo "[FAILED] Inference failed with exit code $?"
-        echo "         Check inference logs above for details."
-        exit 1
-    fi
-
-    echo ""
-fi
-
-# ===== Validate input directory =====
-if [ ! -d "$INPUT_ROOT" ]; then
-    echo "Error: Input directory does not exist: $INPUT_ROOT" >&2
-    exit 1
-fi
-
-# ===== Build evaluation directory list =====
-declare -a EVAL_DIRS  # each element is "step_dir/category_dir"
-declare -a EVAL_STEPS
-
+# specific_steps: split comma-separated, pass as space-separated for nargs="+"
+STEPS_ARGS=""
 if [ -n "$SPECIFIC_STEPS" ]; then
-    IFS=',' read -ra STEPS_LIST <<< "$SPECIFIC_STEPS"
-else
-    # Scan all step directories
-    mapfile -t STEP_DIRS < <(ls -1 "$INPUT_ROOT" 2>/dev/null | grep -E '^step_[0-9]+' | sort)
-    STEPS_LIST=()
-    for step_dir in "${STEP_DIRS[@]}"; do
-        step_num=$(echo "$step_dir" | sed -E 's/^step_([0-9]+).*$/\1/')
-        if [[ "$step_num" =~ ^[0-9]+$ ]]; then
-            STEPS_LIST+=("$step_num")
+    STEPS_ARGS="--specific_steps $(echo $SPECIFIC_STEPS | tr ',' ' ')"
+fi
+
+# ===== Print config =====
+echo "========================================"
+echo "MOVA Evaluation Pipeline"
+echo "========================================"
+echo "Checkpoint:      $CHECKPOINT_DIR"
+echo "Video subdir:    $VIDEO_SAVE_PATH_SUBDIR_NAME"
+echo "Prompt JSON:     $PROMPT_META_JSON"
+echo "Video seconds:   $VIDEO_SECOND"
+echo "Eval type:       $EVAL_TYPE"
+echo "Specific steps:  ${SPECIFIC_STEPS:-all}"
+echo "========================================"
+
+# ===== 1. Audio Amplitude & Loudness =====
+if [ "$RUN_AMPLITUDE" -eq 1 ]; then
+    if [ -n "$RESUME" ]; then
+        _done="$EXP_ROOT/$VIDEO_SAVE_PATH_SUBDIR_NAME/eval_audio_amplitude_scores_means.json"
+        if [ -f "$_done" ]; then
+            echo "[RESUME] Audio Amplitude already done, skipping."
+            RUN_AMPLITUDE=0
         fi
-    done
+    fi
 fi
 
-for step in "${STEPS_LIST[@]}"; do
-    step=$(echo "$step" | xargs)
-    STEP_DIR_NAME=$(resolve_step_dir "$INPUT_ROOT" "$step")
-    if [ -z "$STEP_DIR_NAME" ]; then
-        echo "Warning: step_$step directory not found, skipping"
-        continue
-    fi
-    STEP_FULL_PATH="$INPUT_ROOT/$STEP_DIR_NAME"
-    # Find category subdirectories (or use step dir directly if no categories)
-    if [ -d "$STEP_FULL_PATH" ]; then
-        has_categories=0
-        for entry in "$STEP_FULL_PATH"/*/; do
-            if [ -d "$entry" ] && ls "$entry"*.mp4 1>/dev/null 2>&1; then
-                cat_name=$(basename "$entry")
-                EVAL_DIRS+=("$STEP_DIR_NAME/$cat_name")
-                has_categories=1
-            fi
-        done
-        if [ $has_categories -eq 0 ]; then
-            # No category subdirs, evaluate step dir directly
-            EVAL_DIRS+=("$STEP_DIR_NAME")
-        fi
-        EVAL_STEPS+=("$STEP_DIR_NAME")
-    fi
-done
-
-if [ ${#EVAL_DIRS[@]} -eq 0 ]; then
-    echo "Error: No video directories found to evaluate" >&2
-    exit 1
-fi
-
-# ===== Evaluation phase =====
-echo "========================================"
-if [ "$MODE" = "infer_eval" ]; then
-    echo "Phase 2: Evaluation"
-else
-    echo "MOVA Evaluation Pipeline (eval-only mode)"
-fi
-echo "========================================"
-if [ "$MODE" = "eval_only" ]; then
-    echo "Input dir:      $INPUT_DIR"
-else
-    echo "Checkpoint:     $CHECKPOINT_DIR"
-    echo "Video subdir:   $VIDEO_SAVE_PATH_SUBDIR_NAME"
-fi
-echo "Prompt JSON:    $PROMPT_META_JSON"
-echo "Video seconds:  $VIDEO_SECOND"
-echo "Eval type:      $EVAL_TYPE"
-echo "Directories:    ${#EVAL_DIRS[@]}"
-echo "========================================"
-
-# ----- Helper: run a metric on a single directory -----
-run_metric_on_dir() {
-    local metric_name="$1"
-    local python_cmd="$2"
-    local script_path="$3"
-    shift 3
-    # remaining args are passed to the script
-
-    if [ ! -f "$script_path" ]; then
-        echo "  [SKIP] Script not found: $script_path"
-        FAILED_METRICS="$FAILED_METRICS $metric_name(script_missing)"
-        return 0
-    fi
-
-    echo "  Running: $metric_name"
-    if $python_cmd "$script_path" "$@"; then
-        echo "  [OK] $metric_name"
-    else
-        echo "  [FAILED] $metric_name"
-        FAILED_METRICS="$FAILED_METRICS $metric_name"
-    fi
-}
-
-# ----- Generate prompts.json for a directory -----
-generate_prompts_json_for_dir() {
-    local category_dir="$1"
-    local prompt_meta_json="$2"
-    local output_path="$category_dir/prompts.json"
-
-    # Skip if already exists and resume mode
-    if [ -n "$RESUME" ] && [ -f "$output_path" ]; then
-        echo "  [RESUME] prompts.json already exists: $output_path"
-        echo "$output_path"
-        return 0
-    fi
-
-    # Generate flat prompts.json from nested prompt_meta_json
-    # Redirect stdout to avoid mixing convert_prompts.py output with our return value
-    python3 "$REPO_ROOT/scripts/convert_prompts.py" \
-        --prompt_meta_json "$prompt_meta_json" \
-        --video_dir "$category_dir" \
-        --output "$output_path" >/dev/null || echo "  [WARN] Failed to generate prompts.json for $category_dir"
-
-    if [ -f "$output_path" ]; then
-        echo "$output_path"
+if [ "$RUN_AMPLITUDE" -eq 1 ]; then
+    if [ ! -f "$SCRIPT_AUDIO_AMPLITUDE" ]; then
+        echo "[SKIP] Audio Amplitude script not found: $SCRIPT_AUDIO_AMPLITUDE"
+        FAILED_METRICS="$FAILED_METRICS AudioAmplitude(script_missing)"
     else
         echo ""
-    fi
-}
-
-# ----- Run metrics on a single flat directory -----
-evaluate_flat_directory() {
-    local video_dir="$1"
-    local prompts_json_path="$2"
-    local video_second="$3"
-
-    echo "Evaluating: $video_dir"
-
-    # 1. Audio Amplitude & Loudness
-    if [ "$RUN_AMPLITUDE" -eq 1 ]; then
-        if [ -n "$RESUME" ] && [ -f "$video_dir/eval_audio_amplitude_results.json" ]; then
-            echo "  [SKIP] Audio Amplitude (already done)"
+        echo "======== Running: Audio Amplitude & Loudness ========"
+        if $PYTHON_AUDIO_AMPLITUDE "$SCRIPT_AUDIO_AMPLITUDE" \
+                -i "$EXP_ROOT" \
+                --prompt_meta_json "$PROMPT_META_JSON" \
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
+                $STEPS_ARGS; then
+            echo "  [OK] Audio Amplitude & Loudness"
         else
-            run_metric_on_dir "Audio Amplitude & Loudness" "$PYTHON_AUDIO_AMPLITUDE" "$SCRIPT_AUDIO_AMPLITUDE" \
-                -i "$video_dir"
-            python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+            echo "  [FAILED] Audio Amplitude & Loudness"
+            FAILED_METRICS="$FAILED_METRICS AudioAmplitude"
+        fi
+        python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+    fi
+fi
+
+# ===== 2. DNSMOS =====
+if [ "$RUN_DNSMOS" -eq 1 ]; then
+    if [ -n "$RESUME" ]; then
+        _done="$EXP_ROOT/$VIDEO_SAVE_PATH_SUBDIR_NAME/eval_dnsmos_scores_means.json"
+        if [ -f "$_done" ]; then
+            echo "[RESUME] DNSMOS already done, skipping."
+            RUN_DNSMOS=0
         fi
     fi
+fi
 
-    # 2. DNSMOS
-    if [ "$RUN_DNSMOS" -eq 1 ]; then
-        if [ -n "$RESUME" ] && [ -f "$video_dir/eval_dnsmos_results.json" ]; then
-            echo "  [SKIP] DNSMOS (already done)"
+if [ "$RUN_DNSMOS" -eq 1 ]; then
+    if [ ! -f "$SCRIPT_DNSMOS" ]; then
+        echo "[SKIP] DNSMOS script not found: $SCRIPT_DNSMOS"
+        FAILED_METRICS="$FAILED_METRICS DNSMOS(script_missing)"
+    else
+        echo ""
+        echo "======== Running: DNSMOS (P808 MOS) ========"
+        if $PYTHON_DNSMOS "$SCRIPT_DNSMOS" \
+                -i "$EXP_ROOT" \
+                --prompt_meta_json "$PROMPT_META_JSON" \
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
+                $STEPS_ARGS; then
+            echo "  [OK] DNSMOS"
         else
-            run_metric_on_dir "DNSMOS (P808 MOS)" "$PYTHON_DNSMOS" "$SCRIPT_DNSMOS" \
-                -i "$video_dir"
-            python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+            echo "  [FAILED] DNSMOS"
+            FAILED_METRICS="$FAILED_METRICS DNSMOS"
+        fi
+        python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+    fi
+fi
+
+# ===== 3. AV Quality (DeSync, IB-Score, AV-Align) =====
+if [ "$RUN_AV_QUALITY" -eq 1 ]; then
+    if [ -n "$RESUME" ]; then
+        _done="$EXP_ROOT/$VIDEO_SAVE_PATH_SUBDIR_NAME/eval_av_scores_means.json"
+        if [ -f "$_done" ]; then
+            echo "[RESUME] AV Quality already done, skipping."
+            RUN_AV_QUALITY=0
         fi
     fi
+fi
 
-    # 3. AV Quality
-    if [ "$RUN_AV_QUALITY" -eq 1 ]; then
-        if [ -n "$RESUME" ] && [ -f "$video_dir/eval_av_quality_results.json" ]; then
-            echo "  [SKIP] AV Quality (already done)"
+if [ "$RUN_AV_QUALITY" -eq 1 ]; then
+    if [ ! -f "$SCRIPT_AV_QUALITY" ]; then
+        echo "[SKIP] AV Quality script not found: $SCRIPT_AV_QUALITY"
+        FAILED_METRICS="$FAILED_METRICS AVQuality(script_missing)"
+    else
+        echo ""
+        echo "======== Running: AV Quality (DeSync, IB-Score, AV-Align) ========"
+        _dover_opt="$REPO_ROOT/models/dover/dover.yml"
+        export PYTHONPATH="$REPO_ROOT/metrics/av_quality:$REPO_ROOT/models/imagebind:$REPO_ROOT/models/pytorchvideo:$REPO_ROOT/models/dover"
+        # TORCH_HOME: search candidate dirs for ImageBind weights
+        if [ -z "$TORCH_HOME" ]; then
+            _torch_home_candidates=(
+                "$HOME/.cache/torch"
+            )
+            for _c in "${_torch_home_candidates[@]}"; do
+                if [ -f "$_c/checkpoints/imagebind_huge.pth" ]; then
+                    export TORCH_HOME="$_c"
+                    break
+                fi
+            done
+        fi
+        if $PYTHON_AV_QUALITY "$SCRIPT_AV_QUALITY" \
+                -i "$EXP_ROOT" \
+                --prompt_meta_json "$PROMPT_META_JSON" \
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
+                --dover_opt "$_dover_opt" \
+                --duration "$VIDEO_SECOND" \
+                $STEPS_ARGS; then
+            echo "  [OK] AV Quality"
         else
-            # Subtract 0.2s from nominal duration to match original code's infer_duration_from_subdir_name logic
-            # Original: "8s" subdir -> duration = 8.0 - 0.2 = 7.8
-            local duration="${video_second:-$AV_QUALITY_DURATION}"
-            if [ -n "$video_second" ]; then
-                duration=$(python3 -c "print(float('$video_second') - 0.2)")
-            fi
-            run_metric_on_dir "AV Quality (DeSync, IB-Score, AV-Align)" "$PYTHON_AV_QUALITY" "$SCRIPT_AV_QUALITY" \
-                -i "$video_dir" --duration "$duration" --batch_size "$AV_QUALITY_BATCH_SIZE"
-            python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+            echo "  [FAILED] AV Quality"
+            FAILED_METRICS="$FAILED_METRICS AVQuality"
+        fi
+        unset PYTHONPATH
+        unset TORCH_HOME
+        python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+    fi
+fi
+
+# ===== 4. VideoReward (VQ, MQ, TA, Overall) =====
+if [ "$RUN_REWARD" -eq 1 ]; then
+    if [ -n "$RESUME" ]; then
+        _done="$EXP_ROOT/$VIDEO_SAVE_PATH_SUBDIR_NAME/eval_video_reward_results.json"
+        if [ -f "$_done" ]; then
+            echo "[RESUME] VideoReward already done, skipping."
+            RUN_REWARD=0
         fi
     fi
+fi
 
-    # 4. VideoReward
-    if [ "$RUN_REWARD" -eq 1 ]; then
-        if [ -n "$RESUME" ] && [ -f "$video_dir/eval_video_reward_results.json" ]; then
-            echo "  [SKIP] VideoReward (already done)"
+if [ "$RUN_REWARD" -eq 1 ]; then
+    if [ ! -f "$SCRIPT_VIDEO_REWARD" ]; then
+        echo "[SKIP] VideoReward script not found: $SCRIPT_VIDEO_REWARD"
+        FAILED_METRICS="$FAILED_METRICS VideoReward(script_missing)"
+    else
+        echo ""
+        echo "======== Running: VideoReward (VQ, MQ, TA) ========"
+        _reward_model="$REPO_ROOT/metrics/video_reward/checkpoints"
+        if $PYTHON_VIDEO_REWARD "$SCRIPT_VIDEO_REWARD" \
+                -i "$EXP_ROOT" \
+                --prompt_meta_json "$PROMPT_META_JSON" \
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
+                --reward_model "$_reward_model" \
+                --fps "$VIDEO_REWARD_FPS" \
+                $STEPS_ARGS; then
+            echo "  [OK] VideoReward"
         else
-            if [ -n "$prompts_json_path" ] && [ -f "$prompts_json_path" ]; then
-                run_metric_on_dir "VideoReward (VQ, MQ, TA)" "$PYTHON_VIDEO_REWARD" "$SCRIPT_VIDEO_REWARD" \
-                    -i "$video_dir" --prompts_json "$prompts_json_path" --fps "$VIDEO_REWARD_FPS"
-            else
-                echo "  [SKIP] VideoReward (no prompts.json found)"
-            fi
-            python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+            echo "  [FAILED] VideoReward"
+            FAILED_METRICS="$FAILED_METRICS VideoReward"
+        fi
+        python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+    fi
+fi
+
+# ===== 5. Audio IS + CLAP =====
+if [ "$RUN_AUDIO_IS_CLAP" -eq 1 ]; then
+    if [ -n "$RESUME" ]; then
+        _done="$EXP_ROOT/$VIDEO_SAVE_PATH_SUBDIR_NAME/eval_audio_scores_means.json"
+        if [ -f "$_done" ]; then
+            echo "[RESUME] Audio IS + CLAP already done, skipping."
+            RUN_AUDIO_IS_CLAP=0
         fi
     fi
+fi
 
-    # 5. Audio IS + CLAP
-    if [ "$RUN_AUDIO_IS_CLAP" -eq 1 ]; then
-        if [ -n "$RESUME" ] && [ -f "$video_dir/eval_audio_is_clap_results.json" ]; then
-            echo "  [SKIP] Audio IS + CLAP (already done)"
+if [ "$RUN_AUDIO_IS_CLAP" -eq 1 ]; then
+    if [ ! -f "$SCRIPT_AUDIO_QUALITY" ]; then
+        echo "[SKIP] Audio IS + CLAP script not found: $SCRIPT_AUDIO_QUALITY"
+        FAILED_METRICS="$FAILED_METRICS AudioISCLAP(script_missing)"
+    else
+        echo ""
+        echo "======== Running: Audio IS + CLAP ========"
+        export PYTHONPATH="$REPO_ROOT/metrics/audio_is_clap:$REPO_ROOT/models/clap/src:$REPO_ROOT/models/clap/src/laion_clap"
+        if $PYTHON_AUDIO_QUALITY "$SCRIPT_AUDIO_QUALITY" \
+                -i "$EXP_ROOT" \
+                --prompt_meta_json "$PROMPT_META_JSON" \
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
+                $STEPS_ARGS; then
+            echo "  [OK] Audio IS + CLAP"
         else
-            local clap_args=(-i "$video_dir")
-            if [ -n "$prompts_json_path" ] && [ -f "$prompts_json_path" ]; then
-                clap_args+=(--prompts_json "$prompts_json_path")
-            fi
-            run_metric_on_dir "Audio IS + CLAP" "$PYTHON_AUDIO_QUALITY" "$SCRIPT_AUDIO_QUALITY" "${clap_args[@]}"
-            python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+            echo "  [FAILED] Audio IS + CLAP"
+            FAILED_METRICS="$FAILED_METRICS AudioISCLAP"
+        fi
+        unset PYTHONPATH
+        python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+    fi
+fi
+
+# ===== 6. Lip Sync (LSE-D, LSE-C) =====
+if [ "$RUN_LIP" -eq 1 ]; then
+    if [ -n "$RESUME" ]; then
+        _done="$EXP_ROOT/$VIDEO_SAVE_PATH_SUBDIR_NAME/eval_lip_scores_means.json"
+        if [ -f "$_done" ]; then
+            echo "[RESUME] Lip Sync already done, skipping."
+            RUN_LIP=0
         fi
     fi
+fi
 
-    # 6. Lip Sync
-    if [ "$RUN_LIP" -eq 1 ]; then
-        if [ -n "$RESUME" ] && [ -f "$video_dir/eval_lip_sync_results.json" ]; then
-            echo "  [SKIP] Lip Sync (already done)"
+if [ "$RUN_LIP" -eq 1 ]; then
+    if [ ! -f "$SCRIPT_LIP_QUALITY" ]; then
+        echo "[SKIP] Lip Sync script not found: $SCRIPT_LIP_QUALITY"
+        FAILED_METRICS="$FAILED_METRICS LipSync(script_missing)"
+    else
+        echo ""
+        echo "======== Running: Lip Sync (LSE-D, LSE-C) ========"
+        if $PYTHON_LIP_QUALITY "$SCRIPT_LIP_QUALITY" \
+                -i "$EXP_ROOT" \
+                --prompt_meta_json "$PROMPT_META_JSON" \
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
+                $STEPS_ARGS; then
+            echo "  [OK] Lip Sync"
         else
-            run_metric_on_dir "Lip Sync (LSE-D, LSE-C)" "$PYTHON_LIP_QUALITY" "$SCRIPT_LIP_QUALITY" \
-                -i "$video_dir"
-            python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+            echo "  [FAILED] Lip Sync"
+            FAILED_METRICS="$FAILED_METRICS LipSync"
         fi
+        python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
     fi
+fi
 
-    echo "  Done: $video_dir"
-    echo ""
-}
-
-# ===== Run evaluation across all step/category directories =====
-executed=0
-for eval_dir in "${EVAL_DIRS[@]}"; do
-    full_path="$INPUT_ROOT/$eval_dir"
-
-    # Check for MAX_EXEC_COUNT
-    if [ -n "$MAX_EXEC_COUNT" ] && [ "$executed" -ge "$MAX_EXEC_COUNT" ]; then
-        echo "MAX_EXEC_COUNT reached, stopping"
-        break
-    fi
-
-    # Generate prompts.json from prompt_meta_json if available
-    local_prompts=""
-    if [ -n "$PROMPT_META_JSON" ] && [ -f "$PROMPT_META_JSON" ]; then
-        local_prompts=$(generate_prompts_json_for_dir "$full_path" "$PROMPT_META_JSON")
-    fi
-
-    echo ""
-    echo "======== Evaluating: $eval_dir ========"
-    evaluate_flat_directory "$full_path" "$local_prompts" "$VIDEO_SECOND"
-    executed=$((executed+1))
-done
-
+# ===== Summary =====
 echo ""
 echo "========================================"
 echo "Evaluation Complete"

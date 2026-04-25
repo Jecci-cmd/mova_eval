@@ -47,7 +47,7 @@ def convert_from_generation_state(gs_path: str) -> Dict[str, str]:
     return prompts
 
 
-def _match_videos_to_items(video_dir: str, meta_dict: dict, prompt_field: str = 'prompt') -> Dict[str, str]:
+def _match_videos_to_items(video_dir: str, meta_dict: dict, prompt_field: str = 'video_prompt') -> Dict[str, str]:
     """Match video files in video_dir to items in the nested meta_dict.
 
     Uses the same matching logic as the original evaluation code:
@@ -72,7 +72,7 @@ def _match_videos_to_items(video_dir: str, meta_dict: dict, prompt_field: str = 
         for item_id, item_data in items.items():
             if not isinstance(item_data, dict):
                 continue
-            prompt = item_data.get(prompt_field, '') or item_data.get('prompt', '')
+            prompt = item_data.get(prompt_field, '') or item_data.get('video_prompt', '') or item_data.get('prompt', '')
             if prompt:
                 meta_id_to_prompt[item_id] = prompt
 
@@ -91,7 +91,7 @@ def _match_videos_to_items(video_dir: str, meta_dict: dict, prompt_field: str = 
     return prompts
 
 
-def convert_from_prompt_meta_json(meta_path: str, video_dir: Optional[str] = None, prompt_field: str = 'prompt') -> Dict[str, str]:
+def convert_from_prompt_meta_json(meta_path: str, video_dir: Optional[str] = None, prompt_field: str = 'video_prompt') -> Dict[str, str]:
     """Convert nested prompt_meta_json to flat prompts.json.
 
     If video_dir is provided, matches video files to prompt items.
@@ -114,7 +114,7 @@ def convert_from_prompt_meta_json(meta_path: str, video_dir: Optional[str] = Non
         for item_id, item_data in items.items():
             if not isinstance(item_data, dict):
                 continue
-            prompt = item_data.get(prompt_field, '') or item_data.get('prompt', '')
+            prompt = item_data.get(prompt_field, '') or item_data.get('video_prompt', '') or item_data.get('prompt', '')
             if prompt:
                 key = f"{category}/{item_id}"
                 prompts[key] = prompt
@@ -149,9 +149,9 @@ def main():
         help='Output path for prompts.json (default: <video_dir>/prompts.json or stdout)'
     )
     parser.add_argument(
-        '--prompt_field', type=str, default='prompt',
-        help='Field to extract from each item in prompt_meta_json (default: prompt). '
-             'This matches the original evaluation code which uses v["prompt"].'
+        '--prompt_field', type=str, default='video_prompt',
+        help='Field to extract from each item in prompt_meta_json (default: video_prompt). '
+             'Falls back to "prompt" if video_prompt is not found in an item.'
     )
 
     args = parser.parse_args()

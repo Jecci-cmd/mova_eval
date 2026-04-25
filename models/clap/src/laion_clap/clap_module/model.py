@@ -531,6 +531,11 @@ class CLAP(nn.Module):
         elif text_cfg.model_type == "roberta":
             # self.text_branch = RobertaModel.from_pretrained('roberta-base')
             _roberta_path = get_snapshot_path("models--roberta-base")
+            # Also check local models/roberta-base directory in the repo
+            if _roberta_path is None:
+                _local_roberta = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'roberta-base')
+                if os.path.isdir(_local_roberta) and os.listdir(_local_roberta):
+                    _roberta_path = _local_roberta
             if _roberta_path is not None:
                 self.text_branch = RobertaModel.from_pretrained(_roberta_path, local_files_only=True)
             else:
