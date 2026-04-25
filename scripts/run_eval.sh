@@ -50,13 +50,13 @@ PYTHON_DNSMOS="${PYTHON_DNSMOS:-python}"
 PYTHON_AUDIO_AMPLITUDE="${PYTHON_AUDIO_AMPLITUDE:-$PYTHON_DNSMOS}"
 PYTHON_LIP_QUALITY="${PYTHON_LIP_QUALITY:-$PYTHON_AV_QUALITY}"
 
-# ----- Script paths (original proven scripts) -----
-SCRIPT_VIDEO_REWARD="$REPO_ROOT/metrics/video_reward/inference_demo_old_without_hash_without_multinode.py"
-SCRIPT_AV_QUALITY="$REPO_ROOT/metrics/av_quality/quality_assess_eval_demo_old_without_hash_without_multinode.py"
-SCRIPT_AUDIO_QUALITY="$REPO_ROOT/metrics/audio_is_clap/eval_audio_score_without_multinode_revised1127.py"
-SCRIPT_LIP_QUALITY="$REPO_ROOT/models/wav2lip/evaluation/syncnet_python/eval_lip_score_without_multinode_zzy.py"
-SCRIPT_DNSMOS="$REPO_ROOT/metrics/dnsmos/eval_dnsmos_without_multinode.py"
-SCRIPT_AUDIO_AMPLITUDE="$REPO_ROOT/metrics/audio_amplitude/eval_audio_amplitude_without_multinode.py"
+# ----- Script paths -----
+SCRIPT_VIDEO_REWARD="$REPO_ROOT/metrics/video_reward/eval_video_reward.py"
+SCRIPT_AV_QUALITY="$REPO_ROOT/metrics/av_quality/eval_av_quality.py"
+SCRIPT_AUDIO_QUALITY="$REPO_ROOT/metrics/audio_is_clap/eval_audio_is_clap.py"
+SCRIPT_LIP_QUALITY="$REPO_ROOT/models/wav2lip/evaluation/syncnet_python/eval_lip_sync.py"
+SCRIPT_DNSMOS="$REPO_ROOT/metrics/dnsmos/eval_dnsmos.py"
+SCRIPT_AUDIO_AMPLITUDE="$REPO_ROOT/metrics/audio_amplitude/eval_audio_amplitude.py"
 
 # ----- Required parameters -----
 CHECKPOINT_DIR="${CHECKPOINT_DIR:-}"

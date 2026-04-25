@@ -35,6 +35,8 @@ echo "========================================"
 create_env() {
     local env_name="$1"
     local req_file="$2"
+    shift 2
+    local local_pkgs=("$@")
 
     if conda env list | grep -q "^$env_name "; then
         echo "[SKIP] $env_name already exists"
@@ -44,14 +46,27 @@ create_env() {
     echo ""
     echo "Creating: $env_name"
     conda create -n "$env_name" python=3.10 -y
+
+    # Install vendored local packages first (so pip doesn't try to fetch from PyPI)
+    for pkg in "${local_pkgs[@]}"; do
+        if [ -d "$REPO_ROOT/$pkg" ]; then
+            echo "  Installing vendored package: $pkg"
+            conda run -n "$env_name" pip install -e "$REPO_ROOT/$pkg" --no-deps
+        fi
+    done
+
     conda run -n "$env_name" pip install -r "$req_file"
     echo "[OK] $env_name created"
 }
 
 create_env "mova_eval_visual" "$ENVS_DIR/requirements_visual.txt"
-create_env "mova_eval_av"     "$ENVS_DIR/requirements_av.txt"
-create_env "mova_eval_audio"  "$ENVS_DIR/requirements_audio.txt"
-create_env "mova_eval_dnsmos" "$ENVS_DIR/requirements_dnsmos.txt"
+create_env "mova_eval_av"     "$ENVS_DIR/requirements_av.txt" \
+    "models/imagebind" "models/dover" "models/pytorchvideo" \
+    "models/clap" "metrics/av_quality/av_bench"
+create_env "mova_eval_audio"  "$ENVS_DIR/requirements_audio.txt" \
+    "models/clap"
+create_env "mova_eval_dnsmos" "$ENVS_DIR/requirements_dnsmos.txt" \
+    "models/clap"
 
 echo ""
 echo "========================================"

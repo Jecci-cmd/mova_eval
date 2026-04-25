@@ -62,7 +62,8 @@ Jinja2==3.1.6
 joblib==1.5.2
 julius==0.2.7
 kiwisolver==1.4.9
--e git+https://github.com/tianyilt/openveo3_dev.git@be15fcd763ae8880c15cff8bd303eac3c403a320#egg=laion_clap&subdirectory=examples/openveo3/model_training/validate_full/eval_av_video_score/av_sync_assess_migrate/av_sync_assess/CLAP
+# laion_clap is installed from the vendored copy in models/clap/
+# Install with: pip install -e ./models/clap
 lazy_loader==0.4
 librosa==0.11.0
 llvmlite==0.45.1

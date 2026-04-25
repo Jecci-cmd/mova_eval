@@ -1,23 +1,10 @@
+import ast
 import json
 import os
-import sys
+import pdb
 from collections.abc import Mapping
-
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, SCRIPT_DIR)
-
-# Offline mode: only activate if MOVA_EVAL_OFFLINE is set (or if already set by parent script)
-# Default is online so that missing models can be auto-downloaded on first use.
-if os.environ.get("MOVA_EVAL_OFFLINE", "0") == "1":
-    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
-    os.environ.setdefault("HF_HUB_OFFLINE", "1")
-
-# Use decord for video reading when available (falls back to torchvision if decord not installed)
-# Remove any forced torchvision backend to let the auto-detection work
-os.environ.pop("FORCE_QWENVL_VIDEO_READER", None)
-
+import pandas as pd
 import torch
-
 from vision_process import process_vision_info
 from data import DataConfig
 from utils import ModelConfig, PEFTLoraConfig, TrainingConfig
@@ -25,17 +12,16 @@ from utils import load_model_from_checkpoint
 from train_reward import create_model_and_processor
 from prompt_template import build_prompt
 
-
 def load_configs_from_json(config_path):
     with open(config_path, "r") as f:
         config_dict = json.load(f)
 
+    # del config_dict["training_args"]["_n_gpu"]
     del config_dict["data_config"]["meta_data"]
     del config_dict["data_config"]["data_dir"]
 
     return config_dict["data_config"], None, config_dict["model_config"], config_dict["peft_lora_config"], \
            config_dict["inference_config"] if "inference_config" in config_dict else None
-
 
 class VideoVLMRewardInference():
     def __init__(self, load_from_pretrained, load_from_pretrained_step=-1, device='cuda', dtype=torch.bfloat16):
@@ -54,7 +40,7 @@ class VideoVLMRewardInference():
             fp16=True if dtype == torch.float16 else False,
             output_dir="",
         )
-
+        
         model, processor, peft_config = create_model_and_processor(
             model_config=model_config,
             peft_lora_config=peft_lora_config,
@@ -69,7 +55,7 @@ class VideoVLMRewardInference():
         self.model = model
         self.processor = processor
 
-        self.model.to(self.device, dtype=dtype)
+        self.model.to(self.device)
 
         self.data_config = data_config
 
@@ -91,7 +77,7 @@ class VideoVLMRewardInference():
         assert padding_side in ['right', 'left']
         if sequences.shape[1] >= max_len:
             return sequences, attention_mask
-
+        
         pad_len = max_len - sequences.shape[1]
         padding = (0, pad_len) if padding_side == 'right' else (pad_len, 0)
 
@@ -99,7 +85,7 @@ class VideoVLMRewardInference():
         attention_mask_padded = torch.nn.functional.pad(attention_mask, padding, 'constant', 0)
 
         return sequences_padded, attention_mask_padded
-
+    
     def _prepare_input(self, data):
         """
         Prepare `inputs` before feeding them to the model, converting them to tensors if they are not already and
@@ -111,9 +97,15 @@ class VideoVLMRewardInference():
             return type(data)(self._prepare_input(v) for v in data)
         elif isinstance(data, torch.Tensor):
             kwargs = {"device": self.device}
+            ## TODO: Maybe need to add dtype
+            # if self.is_deepspeed_enabled and (torch.is_floating_point(data) or torch.is_complex(data)):
+            #     # NLP models inputs are int/uint and those get adjusted to the right dtype of the
+            #     # embedding. Other models such as wav2vec2's inputs are already float and thus
+            #     # may need special handling to match the dtypes of the model
+            #     kwargs.update({"dtype": self.accelerator.state.deepspeed_plugin.hf_ds_config.dtype()})
             return data.to(**kwargs)
         return data
-
+    
     def _prepare_inputs(self, inputs):
         """
         Prepare `inputs` before feeding them to the model, converting them to tensors if they are not already and
@@ -123,7 +115,7 @@ class VideoVLMRewardInference():
         if len(inputs) == 0:
             raise ValueError
         return inputs
-
+    
     def prepare_batch(self, video_paths, prompts, fps=None, num_frames=None, max_pixels=None,):
         fps = self.data_config.fps if fps is None else fps
         num_frames = self.data_config.num_frames if num_frames is None else num_frames
@@ -136,9 +128,9 @@ class VideoVLMRewardInference():
                         "role": "user",
                         "content": [
                             {
-                                "type": "video",
-                                "video": f"file://{video_path}",
-                                "max_pixels": max_pixels,
+                                "type": "video", 
+                                "video": f"file://{video_path}", 
+                                "max_pixels": max_pixels, 
                                 "fps": fps,
                                 "sample_type": self.data_config.sample_type,
                             },
@@ -155,8 +147,8 @@ class VideoVLMRewardInference():
                         "content": [
                             {
                                 "type": "video",
-                                "video": f"file://{video_path}",
-                                "max_pixels": max_pixels,
+                                "video": f"file://{video_path}", 
+                                "max_pixels": max_pixels, 
                                 "nframes": num_frames,
                                 "sample_type": self.data_config.sample_type,
                             },
@@ -192,77 +184,29 @@ class VideoVLMRewardInference():
             Rewards: List[dict], N + 1 rewards of the B videos.
         """
         assert fps is None or num_frames is None, "fps and num_frames cannot be set at the same time."
-
+        
         batch = self.prepare_batch(video_paths, prompts, fps, num_frames, max_pixels)
-        input_ids = batch["input_ids"]  # (B, seq_len)
-
-        # Get reward token IDs
-        reward_token_names = ["<|VQ_reward|>", "<|MQ_reward|>", "<|TA_reward|>"]
-        reward_token_ids = [self.processor.tokenizer.convert_tokens_to_ids(t) for t in reward_token_names]
-
-        # Forward pass — need hidden_states from the inner model
-        outputs = self.model(
+        rewards = self.model(
             return_dict=True,
-            output_hidden_states=True,
             **batch
-        )
+        )["logits"]
 
-        # Extract rewards using the same logic as the original Qwen2VLRewardModelBT.forward():
-        # 1. Get hidden_states from the model's inner forward
-        # 2. Apply rm_head to ALL positions to get logits [B, L, N]
-        # 3. Gather logits at special token positions via mask + diagonal
-        # This matches the original code's approach exactly.
-        hidden_states = outputs.hidden_states[-1]  # last layer hidden states [B, L, D]
-        logits = self.model.rm_head(hidden_states)  # [B, L, N] where N=output_dim=1
-
-        batch_size = input_ids.shape[0]
-
-        # Build special token mask — same as original trainer.py Qwen2VLRewardModelBT
-        special_token_mask = torch.zeros_like(input_ids, dtype=torch.bool)
-        for special_token_id in reward_token_ids:
-            special_token_mask = special_token_mask | (input_ids == special_token_id)
-
-        # Gather: logits[special_token_mask] -> [B*3, N], reshape to [B, 3, N]
-        pooled_logits = logits[special_token_mask, ...]
-        pooled_logits = pooled_logits.view(batch_size, 3, -1)  # [B, 3, N]
-
-        # Same logic as original Qwen2VLRewardModelBT.forward():
-        # - output_dim == 3: use diagonal(dim1=1, dim2=2) to extract [B, 3]
-        # - output_dim == 1: just flatten to [B, 3] (each special token has 1 scalar)
-        output_dim = self.model.rm_head.out_features
-        if output_dim == 3:
-            pooled_logits = pooled_logits.diagonal(dim1=1, dim2=2)
-        pooled_logits = pooled_logits.view(batch_size, -1)  # [B, 3]
-
-        # Map to VQ/MQ/TA
-        reward_results = []
-        for i in range(batch_size):
-            reward_vals = {
-                'VQ': pooled_logits[i, 0].item(),
-                'MQ': pooled_logits[i, 1].item(),
-                'TA': pooled_logits[i, 2].item(),
-            }
-            reward_results.append(reward_vals)
-
-        for i in range(len(reward_results)):
+        rewards = [{'VQ': reward[0].item(), 'MQ': reward[1].item(), 'TA': reward[2].item()} for reward in rewards]
+        for i in range(len(rewards)):
             if use_norm:
-                reward_results[i] = self._norm(reward_results[i])
-            reward_results[i]['Overall'] = reward_results[i]['VQ'] + reward_results[i]['MQ'] + reward_results[i]['TA']
+                rewards[i] = self._norm(rewards[i])
+            rewards[i]['Overall'] = rewards[i]['VQ'] + rewards[i]['MQ'] + rewards[i]['TA']
 
-        return reward_results
+        return rewards
 
-
-# ---------------------------------------------------------------------------
-# Helper functions
-# ---------------------------------------------------------------------------
+# Helpers for structure and clarity
 
 def compute_overall_means(rewards_list):
-    """Compute mean VQ, MQ, TA, and Overall across a list of per-video reward dicts."""
     return {
-        'VQ': sum(r['VQ'] for r in rewards_list) / len(rewards_list),
-        'MQ': sum(r['MQ'] for r in rewards_list) / len(rewards_list),
-        'TA': sum(r['TA'] for r in rewards_list) / len(rewards_list),
-        'Overall': sum(r['VQ'] + r['MQ'] + r['TA'] for r in rewards_list) / len(rewards_list),
+        'VQ': sum(r['VQ'] for r in rewards_list)/len(rewards_list),
+        'MQ': sum(r['MQ'] for r in rewards_list)/len(rewards_list),
+        'TA': sum(r['TA'] for r in rewards_list)/len(rewards_list),
+        'Overall': sum(r['VQ'] + r['MQ'] + r['TA'] for r in rewards_list)/len(rewards_list),
     }
 
 
@@ -284,7 +228,6 @@ def get_video_frame_count(video_file_path):
 
 
 def format_suffix(fps_val, frames_val):
-    """Return a short suffix string indicating the sampling mode used."""
     if fps_val is not None:
         if float(fps_val).is_integer():
             return f"_fps_{int(fps_val)}"
@@ -294,90 +237,146 @@ def format_suffix(fps_val, frames_val):
     return ""
 
 
-# ---------------------------------------------------------------------------
-# Core evaluation logic
-# ---------------------------------------------------------------------------
+def merge_reward_results_files(score_root):
+    """合并多个eval_video_reward_results_steps_*.json文件为eval_video_reward_results_steps_all_step.json"""
+    import glob
+    from collections import defaultdict
+    
+    # 查找所有匹配的step文件
+    pattern = os.path.join(score_root, "eval_video_reward_results_steps_*.json")
+    step_files = glob.glob(pattern)
+    
+    # 过滤掉all_step文件本身
+    step_files = [f for f in step_files if not f.endswith("_all_step.json")]
+    
+    if len(step_files) <= 0:
+        print(f"📄 Found {len(step_files)} step files, no need to merge")
+        return
+    
+    print(f"🔄 Found {len(step_files)} step files, merging...")
+    
+    # 合并所有数据
+    merged_data = {}
+    
+    for step_file in step_files:
+        try:
+            with open(step_file, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            
+            # 提取step信息从文件名
+            filename = os.path.basename(step_file)
+            # 从 "eval_video_reward_results_steps_1000_2000.json" 提取 "1000_2000"
+            step_info = filename.replace("eval_video_reward_results_steps_", "").replace(".json", "")
+            
+            # 合并数据
+            for step, step_data in data.items():
+                merged_key = f"{step}"  # 创建唯一键
+                # merged_key = f"{step}_{step_info}"  # 创建唯一键
+                merged_data[merged_key] = step_data
+                    
+        except Exception as e:
+            print(f"⚠️ Error reading {step_file}: {e}")
+            continue
+    
+    # 保存合并后的文件
+    merged_file = os.path.join(score_root, "eval_video_reward_results.json")
+    with open(merged_file, 'w', encoding='utf-8') as f:
+        json.dump(merged_data, f, ensure_ascii=False, indent=4)
+    
+    print(f"✅ Merged {len(step_files)} files into {merged_file}")
+    
+    # 可选：删除原始step文件
+    # for step_file in step_files:
+    #     os.remove(step_file)
+    #     print(f"🗑️ Removed {step_file}")
 
-def eval_videos_with_prompts(inferencer, input_dir, prompts_dict, fps=None, frames=None, batch_size=50):
-    """Evaluate all videos listed in *prompts_dict* and save per-video + aggregate results.
 
-    Parameters
-    ----------
-    inferencer : VideoVLMRewardInference
-        The loaded reward model.
-    input_dir : str
-        Directory containing the .mp4 video files.
-    prompts_dict : dict
-        Mapping from video stem (filename without .mp4) to prompt text.
-    fps : float or None
-        Fixed FPS sampling rate (mutually exclusive with *frames*).
-    frames : int or None
-        Fixed number of frames to sample (mutually exclusive with *fps*).
-    batch_size : int
-        Number of videos per inference batch.
-
-    Returns
-    -------
-    bool
-        True if evaluation completed successfully, False otherwise.
+def eval_direct_videos_with_prompts(inferencer, input_dir, state_json_name, direct_eval_save_path, meta_prompts, fps=None, frames=None, batch_size=50):
+    """Read generation_state.json jobs to build (video_path, prompt) and evaluate all videos.
+    Save per-video rewards to input_dir, and a combined JSON as eval_video_reward_results.json.
     """
-    # Resolve video paths from the prompts dict
-    videos, prompts, video_stems = [], [], []
-    missing = []
-    for stem, prompt_text in prompts_dict.items():
-        video_path = os.path.join(input_dir, stem + ".mp4")
-        if os.path.exists(video_path):
-            videos.append(video_path)
+    print(f"\n🎬 Direct mode evaluation")
+    print(f"📁 Input: {input_dir}")
+    print(f"📁 Output: {direct_eval_save_path}")
+    print(f"🔧 Batch size: {batch_size}")
+    
+    state_json_path = os.path.join(input_dir, state_json_name)
+    print(f"📋 Loading: {state_json_path}")
+    
+    if not os.path.exists(state_json_path):
+        print(f"❌ generation_state.json not found: {state_json_path}")
+        return False
+    try:
+        with open(state_json_path, 'r', encoding='utf-8') as f:
+            state_data = json.load(f)
+    except Exception as e:
+        print(f"❌ Failed to load {state_json_path}: {e}")
+        return False
+
+    jobs = state_data.get('jobs', [])
+    if not jobs:
+        print(f"❌ No jobs found in {state_json_path}")
+        return False
+    
+    print(f"📊 Found {len(jobs)} jobs")
+
+    videos, prompts, video_names = [], [], []
+    missing_video_files = []
+    for job in jobs:
+        file_path = job.get('file_path')
+        prompt_text = job.get('prompt', "")
+        if not file_path:
+            continue
+        video_file_name = os.path.basename(file_path)
+        video_full_path = os.path.join(input_dir, video_file_name)
+        if os.path.exists(video_full_path):
+            videos.append(video_full_path)
             prompts.append(prompt_text)
-            video_stems.append(stem)
+            video_names.append(video_file_name)
         else:
-            missing.append(stem)
+            missing_video_files.append(video_full_path)
 
     if not videos:
-        print(f"[ERROR] No videos found in {input_dir} matching the provided prompts.")
+        print(f"❌ No videos resolved from jobs in {state_json_path}")
         return False
 
-    print(f"  Videos to evaluate : {len(videos)}")
-    if missing:
-        print(f"  Missing videos     : {len(missing)}")
-        for m in missing[:5]:
-            print(f"    - {m}.mp4")
-        if len(missing) > 5:
-            print(f"    ... and {len(missing) - 5} more")
-
-    if fps is not None and frames is not None:
-        print("[ERROR] Please provide only one of --fps or --frames, not both.")
-        return False
-
-    # Run reward inference
+    print(f"📹 Processing {len(videos)} videos")
+    if missing_video_files:
+        print(f"⚠️ Missing videos from jobs: {len(missing_video_files)}")
+        print(f"⚠️ Sample missing paths: {missing_video_files[:3]}")
+    print(f"📋 Sample videos: {video_names[:3]}{'...' if len(video_names) > 3 else ''}")
+    
+    os.makedirs(direct_eval_save_path, exist_ok=True)
     all_rewards = []
     per_video_suffix = {}
 
+    if fps is not None and frames is not None:
+        print("❌ Please provide only one of fps or frames in direct mode, not both.")
+        return False
+
     if fps is not None:
-        print(f"  Sampling mode      : fixed FPS = {fps}")
         for i in range(0, len(videos), batch_size):
-            batch_videos = videos[i:i + batch_size]
-            batch_prompts = prompts[i:i + batch_size]
+            batch_videos = videos[i:i+batch_size]
+            batch_prompts = prompts[i:i+batch_size]
             with torch.no_grad():
                 batch_rewards = inferencer.reward(batch_videos, batch_prompts, fps=fps, use_norm=True)
             all_rewards.extend(batch_rewards)
         for p in videos:
             per_video_suffix[p] = format_suffix(fps, None)
     elif frames is not None:
-        print(f"  Sampling mode      : fixed frames = {frames}")
         for i in range(0, len(videos), batch_size):
-            batch_videos = videos[i:i + batch_size]
-            batch_prompts = prompts[i:i + batch_size]
+            batch_videos = videos[i:i+batch_size]
+            batch_prompts = prompts[i:i+batch_size]
             with torch.no_grad():
                 batch_rewards = inferencer.reward(batch_videos, batch_prompts, num_frames=frames, use_norm=True)
             all_rewards.extend(batch_rewards)
         for p in videos:
             per_video_suffix[p] = format_suffix(None, frames)
     else:
-        print("  Sampling mode      : auto-detect frames per video")
+        # Auto-detect per-video frame counts; evaluate in batches (per video within batch)
         for i in range(0, len(videos), batch_size):
-            batch_videos = videos[i:i + batch_size]
-            batch_prompts = prompts[i:i + batch_size]
+            batch_videos = videos[i:i+batch_size]
+            batch_prompts = prompts[i:i+batch_size]
             for p, prm in zip(batch_videos, batch_prompts):
                 frames_val = get_video_frame_count(p)
                 with torch.no_grad():
@@ -385,154 +384,325 @@ def eval_videos_with_prompts(inferencer, input_dir, prompts_dict, fps=None, fram
                 all_rewards.extend(res)
                 per_video_suffix[p] = format_suffix(None, frames_val)
 
-    if not all_rewards:
-        print("[ERROR] No rewards produced.")
+    if len(all_rewards) == 0:
+        print("❌ No rewards produced in direct mode.")
         return False
 
-    # Save per-video reward JSONs
-    for vid_path, stem, reward in zip(videos, video_stems, all_rewards):
+    for vid_path, vid_name, reward in zip(videos, video_names, all_rewards):
+        base_name = os.path.splitext(os.path.basename(vid_name))[0]
         suffix = per_video_suffix.get(vid_path, "")
-        vid_score_path = os.path.join(input_dir, f"{stem}{suffix}_visual_score.json")
+        vid_score_path = os.path.join(direct_eval_save_path, f"{base_name}{suffix}_visual_score.json")
         with open(vid_score_path, 'w', encoding='utf-8') as f:
             json.dump(reward, f, ensure_ascii=False, indent=4)
 
-    # Save aggregated results
     overall = compute_overall_means(all_rewards)
-    results = {
-        'per_video': {stem: reward for stem, reward in zip(video_stems, all_rewards)},
-        'aggregated': overall,
-    }
-    output_json = os.path.join(input_dir, "eval_video_reward_results.json")
+    all_results = {'direct': {'all': overall}}
+    output_json = os.path.join(direct_eval_save_path, "000eval_video_reward_results.json")
     with open(output_json, 'w', encoding='utf-8') as f:
-        json.dump(results, f, ensure_ascii=False, indent=4)
+        json.dump(all_results, f, ensure_ascii=False, indent=4)
 
-    # Print summary
-    print(f"\n  === VideoReward Results ===")
-    print(f"  VQ      : {overall['VQ']:.4f}")
-    print(f"  MQ      : {overall['MQ']:.4f}")
-    print(f"  TA      : {overall['TA']:.4f}")
-    print(f"  Overall : {overall['Overall']:.4f}")
-    print(f"  Results saved to : {output_json}")
-
+    print(f"✅ Direct reward evaluation finished. Results saved to {output_json}")
     return True
 
 
-# ---------------------------------------------------------------------------
-# CLI entry point
-# ---------------------------------------------------------------------------
-
 if __name__ == "__main__":
     import argparse
+    from pathlib import Path
+    import json
+    import os
+    import torch
 
-    parser = argparse.ArgumentParser(
-        description="Evaluate videos with VideoReward (VQ / MQ / TA scores)."
+    parser = argparse.ArgumentParser()
+    parser.add_argument('-i','--exp_root', type=str, default=None, help="实验根目录")
+    parser.add_argument("--prompt_meta_json", type=str, default=None, help="Path to input meta JSON template")
+    parser.add_argument('--reward_model', type=str, default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'checkpoints'), help="Reward model 目录")
+    parser.add_argument('--reward_step', type=int, default=11352, help="Reward model checkpoint step")
+    parser.add_argument('--device', type=str, default='cuda:0')
+
+    parser.add_argument(
+        "--video_save_path_subdir_name", type=str, default="eval_video_hd_8s_new_demo",
+        help="Subdirectory name under exp_root where generated videos are saved"
     )
     parser.add_argument(
-        "-i", "--input_dir", type=str, required=True,
-        help="Directory containing .mp4 video files to evaluate.",
+        "--video_eval_video_quality_output_subdir_name", type=str, default=None,
+        help="Subdirectory name under exp_root where video quality evaluation results will be saved (default: same as --video_save_path_subdir_name)"
     )
-    parser.add_argument(
-        "--prompts_json", type=str, default=None,
-        help="Path to prompts.json (flat dict: video_stem -> prompt text). "
-             "If not specified, looks for prompts.json inside --input_dir.",
-    )
-    parser.add_argument(
-        "--reward_model", type=str, default=None,
-        help="Reward model checkpoint directory (default: <script_dir>/checkpoints)",
-    )
-    parser.add_argument(
-        "--reward_step", type=int, default=11352,
-        help="Reward model checkpoint step (default: 11352)",
-    )
-    parser.add_argument(
-        "--device", type=str, default="cuda:0",
-        help="Device for inference (default: cuda:0)",
-    )
-    parser.add_argument(
-        "--fps", type=float, default=None,
-        help="FPS sampling rate; cannot be used with --frames",
-    )
-    parser.add_argument(
-        "--frames", type=int, default=None,
-        help="Number of frames to sample; cannot be used with --fps",
-    )
-    parser.add_argument(
-        "--batch_size", type=int, default=50,
-        help="Batch size for reward inference (default: 50)",
-    )
+    parser.add_argument("--input_dir_direct", type=str, default=None, help="If set to a directory path, read videos/prompts directly from this directory without step/category structure")
+    parser.add_argument("--generate_state_json_name", type=str, default="generation_state.json", help="Filename of generation state JSON under --input_dir_direct")
+    parser.add_argument("--specific_steps", type=int, nargs="+", default=None, help="Specific step checkpoints to evaluate (e.g., --specific_steps 1000 2000 3000)")
+    parser.add_argument("--fps", type=float, default=None, help="FPS sampling rate; cannot be used with --frames")
+    parser.add_argument("--frames", type=int, default=None, help="Number of frames to sample; cannot be used with --fps")
+    parser.add_argument("--batch_size", type=int, default=50, help="Batch size for reward inference (default: 50)")
 
     args = parser.parse_args()
 
-    # Defaults
-    if args.reward_model is None:
-        args.reward_model = os.path.join(SCRIPT_DIR, "checkpoints")
-
-    # Resolve prompts JSON path
-    prompts_json_path = args.prompts_json
-    if prompts_json_path is None:
-        prompts_json_path = os.path.join(args.input_dir, "prompts.json")
-
-    if not os.path.isfile(prompts_json_path):
-        print(f"[ERROR] prompts.json not found: {prompts_json_path}")
-        print("  Provide --prompts_json or place a prompts.json in the input directory.")
-        sys.exit(1)
-
-    # Load prompts
-    with open(prompts_json_path, "r", encoding="utf-8") as f:
-        prompts_dict = json.load(f)
-
-    if not prompts_dict:
-        print("[ERROR] prompts.json is empty.")
-        sys.exit(1)
-
-    # Validate input directory
-    if not os.path.isdir(args.input_dir):
-        print(f"[ERROR] Input directory does not exist: {args.input_dir}")
-        sys.exit(1)
-
-    # Validate fps/frames exclusivity
-    if args.fps is not None and args.frames is not None:
-        print("[ERROR] Please provide only one of --fps or --frames, not both.")
-        sys.exit(1)
-
-    # Print configuration
-    print("=== VideoReward Evaluation ===")
-    print(f"  Input directory : {args.input_dir}")
-    print(f"  Prompts JSON    : {prompts_json_path} ({len(prompts_dict)} entries)")
-    print(f"  Reward model    : {args.reward_model}")
-    print(f"  Checkpoint step : {args.reward_step}")
-    print(f"  Device          : {args.device}")
-    print(f"  Batch size      : {args.batch_size}")
-    if args.fps is not None:
-        print(f"  FPS             : {args.fps}")
-    elif args.frames is not None:
-        print(f"  Frames          : {args.frames}")
-    else:
-        print(f"  Sampling        : auto-detect per video")
-
-    # Load reward model
-    print("\nLoading reward model ...")
+    device = args.device
     dtype = torch.bfloat16
-    inferencer = VideoVLMRewardInference(
-        load_from_pretrained=args.reward_model,
-        load_from_pretrained_step=args.reward_step,
-        device=args.device,
-        dtype=dtype,
-    )
-    print("Reward model loaded.\n")
 
-    # Run evaluation
-    ok = eval_videos_with_prompts(
-        inferencer,
-        args.input_dir,
-        prompts_dict,
-        fps=args.fps,
-        frames=args.frames,
-        batch_size=args.batch_size,
-    )
+    print(f"🚀 Starting VideoReward evaluation")
+    print(f"📊 Device: {device}")
+    print(f"🔧 Batch size: {args.batch_size}")
+    if args.fps is not None:
+        print(f"🎞️ FPS sampling: {args.fps}")
+    elif args.frames is not None:
+        print(f"🎞️ Frame sampling: {args.frames}")
+    else:
+        print(f"🎞️ Auto-detect FPS/frames per video")
 
-    if not ok:
-        print("\n[ERROR] Evaluation failed. See messages above for details.")
+    # 加载 reward 模型
+    print(f"🔧 Loading reward model from: {args.reward_model}")
+    print(f"🔧 Checkpoint step: {args.reward_step}")
+    inferencer = VideoVLMRewardInference(load_from_pretrained=args.reward_model, load_from_pretrained_step=args.reward_step, device=device, dtype=dtype)
+    print("✅ Reward model loaded successfully")
+
+
+
+    # Validate fps/frames mutual exclusivity
+    if args.fps is not None and args.frames is not None:
+        print("❌ Please provide only one of --fps or --frames, not both.")
+        import sys
         sys.exit(1)
 
-    print("\n=== VideoReward Evaluation Completed ===")
+    # 直接目录模式：从指定目录读取 generation_state.json 的 jobs 来决定视频与 prompt
+    if args.input_dir_direct is not None and len(args.input_dir_direct) > 0:
+        print(f"🔍 Using direct directory mode with input directory: {args.input_dir_direct}")
+        input_dir = args.input_dir_direct
+        state_json_name = args.generate_state_json_name
+        meta_prompts = {} # Placeholder, not used in direct mode
+        ok = eval_direct_videos_with_prompts(
+            inferencer, input_dir, state_json_name, input_dir, meta_prompts,
+            fps=args.fps, frames=args.frames, batch_size=args.batch_size
+        )
+        if not ok:
+            print("❌ Direct mode evaluation failed. Please check logs above.")
+            import sys
+            sys.exit(1)
+        import sys
+        sys.exit(0)
+
+
+
+
+    # 加载 meta_json
+    with open(args.prompt_meta_json, 'r', encoding='utf-8') as f:
+        meta_dict = json.load(f)
+
+    prompt_categories = {}  # {category: [(meta_id, prompt_text)]}
+    for category in ["movie","shot-effect","anime","sports","games","multi-speaker","others",
+    "short_prompt", "long_prompt", "percussive_prompt", "melody_prompt","rhythmic_cinematic_prompt","set1","set2","set3"]:
+        if category in meta_dict:
+            prompt_categories[category] = [(k, v['prompt']) for k, v in meta_dict[category].items()]
+
+    # 遍历实验目录中的各 step
+
+    if args.video_eval_video_quality_output_subdir_name is None:
+        args.video_eval_video_quality_output_subdir_name = args.video_save_path_subdir_name
+
+    eval_root = os.path.join(args.exp_root, args.video_save_path_subdir_name)
+    score_root = os.path.join(args.exp_root, args.video_eval_video_quality_output_subdir_name)
+    print(f"📁 eval_root: {eval_root}")
+    print(f"📁 score_root: {score_root}")
+    if not os.path.exists(eval_root):
+        print(f"❌ eval_root does not exist: {eval_root}")
+        import sys
+        sys.exit(1)
+
+    # eval_root = os.path.join(args.exp_root, "eval_video_hd_8s_new_demo")
+    # score_root = os.path.join(args.exp_root, "eval_video_reward")
+
+    os.makedirs(score_root, exist_ok=True)
+
+    all_steps = [d for d in os.listdir(eval_root) if d.startswith("step_")]
+    all_steps.sort(key=lambda x: int(x.split("_")[1]))
+    print(f"📊 Found step directories: {len(all_steps)}")
+    
+    # Filter steps based on specific_steps if provided
+    if args.specific_steps is not None:
+        steps = []
+        for step in args.specific_steps:
+            step_dir_name = f"step_{step}"
+            step_dir_name_padded = f"step_{step:06d}"
+            if step_dir_name in all_steps:
+                steps.append(step_dir_name)
+            elif step_dir_name_padded in all_steps:
+                # 兼容6位补零格式（如 MoVA 480p 推理输出）
+                steps.append(step_dir_name_padded)
+            else:
+                print(f"⚠️ Warning: Step directory {step_dir_name} not found in {eval_root}")
+        if not steps:
+            print("❌ None of the requested steps are available")
+            # return
+            import sys
+            sys.exit(1)
+        print(f"📌 Using specific steps: {[int(s.split('_')[1]) for s in steps]}")
+    else:
+        steps = all_steps
+
+    all_results = {}
+    
+    print(f"\n📊 Processing {len(steps)} steps")
+    print(f"📌 Steps: {[int(s.split('_')[1]) for s in steps]}")
+
+    for step in steps:
+        print(f"\n🔄 Processing step: {step}")
+        step_path = os.path.join(eval_root, step)
+        step_score_path = os.path.join(score_root, step)
+        os.makedirs(step_score_path, exist_ok=True)
+
+        step_results = {}
+        for category in ["movie","shot-effect","anime","sports","games","multi-speaker","others",
+    "short_prompt", "long_prompt", "percussive_prompt", "melody_prompt","rhythmic_cinematic_prompt","set1","set2","set3"]:
+            category_path = os.path.join(step_path, category)
+            if not os.path.exists(category_path):
+                print(f"[DEBUG] Step {step}, category {category} path does not exist: {category_path}")
+                continue
+
+            video_files = [f for f in os.listdir(category_path) if f.endswith(".mp4")]
+            if not video_files:
+                print(f"[DEBUG] Step {step}, category {category} has no videos.")
+                continue
+            
+            print(f"📁 Processing category: {category} ({len(video_files)} videos)")
+
+            meta_id_to_video = {vf.split("_")[0]: os.path.join(category_path, vf) for vf in video_files}
+
+            videos, prompts, video_names = [], [], []
+            for meta_id, prompt_text in prompt_categories.get(category, []):
+                if meta_id in meta_id_to_video:
+                    videos.append(meta_id_to_video[meta_id])
+                    prompts.append(prompt_text)
+                    video_names.append(os.path.basename(meta_id_to_video[meta_id]))
+
+            if not videos:
+                available_meta = [vf.split("_")[0] for vf in video_files]
+                expected_meta = [mid for mid, _ in prompt_categories.get(category, [])]
+                print(f"[DEBUG] Step {step}, category {category} no matching videos for meta_ids.")
+                print(
+                    f"[DEBUG]   video_files={len(video_files)}, prompt_meta={len(expected_meta)}, "
+                    f"matched=0"
+                )
+                print(f"[DEBUG]   sample video names: {video_files[:5]}")
+                print(f"[DEBUG]   sample parsed video meta_ids: {available_meta[:5]}")
+                print(f"[DEBUG]   sample prompt meta_ids: {expected_meta[:5]}")
+                # Helpful stats to locate naming mismatch quickly.
+                available_meta_set = set(available_meta)
+                expected_meta_set = set(expected_meta)
+                inter = available_meta_set.intersection(expected_meta_set)
+                print(
+                    f"[DEBUG]   meta_id overlap: {len(inter)} / "
+                    f"video_meta={len(available_meta_set)} / prompt_meta={len(expected_meta_set)}"
+                )
+                if len(inter) > 0:
+                    print(f"[DEBUG]   sample overlap meta_ids: {list(sorted(inter))[:5]}")
+                continue
+            print(f"[DEBUG] Step {step}, category {category} matched videos with prompts: {len(videos)}")
+
+            batch_size = args.batch_size
+
+            # 执行 reward 评测
+            from tqdm import tqdm
+            all_rewards = []
+            per_video_suffix = {}
+            num_batches = (len(videos) + batch_size - 1) // batch_size
+            print(f"🚀 [{step}/{category}] Starting reward inference: {len(videos)} videos in {num_batches} batches")
+            
+            if args.fps is not None:
+                print(f"🎞️ Using fixed FPS: {args.fps}")
+                for i in tqdm(range(0, len(videos), batch_size), desc=f"{step}/{category}", total=num_batches):
+                    batch_videos = videos[i:i+batch_size]
+                    batch_prompts = prompts[i:i+batch_size]
+                    with torch.no_grad():
+                        batch_rewards = inferencer.reward(batch_videos, batch_prompts, fps=args.fps, use_norm=True)
+                    all_rewards.extend(batch_rewards)
+                    if i == 0 and len(batch_rewards) > 0:
+                        print(f"📊 Sample reward: {batch_rewards[0]}")
+                for p in videos:
+                    per_video_suffix[p] = format_suffix(args.fps, None)
+            elif args.frames is not None:
+                print(f"🎞️ Using fixed frames: {args.frames}")
+                for i in tqdm(range(0, len(videos), batch_size), desc=f"{step}/{category}", total=num_batches):
+                    batch_videos = videos[i:i+batch_size]
+                    batch_prompts = prompts[i:i+batch_size]
+                    with torch.no_grad():
+                        batch_rewards = inferencer.reward(batch_videos, batch_prompts, num_frames=args.frames, use_norm=True)
+                    all_rewards.extend(batch_rewards)
+                    if i == 0 and len(batch_rewards) > 0:
+                        print(f"📊 Sample reward: {batch_rewards[0]}")
+                for p in videos:
+                    per_video_suffix[p] = format_suffix(None, args.frames)
+            else:
+                # Auto-detect per-video frame counts; evaluate in batches (per video within batch)
+                print(f"🎞️ Auto-detecting frames per video")
+                for i in tqdm(range(0, len(videos), batch_size), desc=f"{step}/{category}", total=num_batches):
+                    batch_videos = videos[i:i+batch_size]
+                    batch_prompts = prompts[i:i+batch_size]
+                    for p, prm in zip(batch_videos, batch_prompts):
+                        frames_val = get_video_frame_count(p)
+                        with torch.no_grad():
+                            res = inferencer.reward([p], [prm], num_frames=frames_val, use_norm=True)
+                        all_rewards.extend(res)
+                        per_video_suffix[p] = format_suffix(None, frames_val)
+                if len(all_rewards) > 0:
+                    print(f"📊 Sample reward: {all_rewards[0]}")
+
+            # 保存每个视频的 reward
+            category_score_path = os.path.join(step_score_path, category)
+            os.makedirs(category_score_path, exist_ok=True)
+            for vid_path, vid_name, reward in zip(videos, video_names, all_rewards):
+
+                base_name = os.path.splitext(os.path.basename(vid_name))[0]
+                suffix = per_video_suffix.get(vid_path, "")
+                vid_score_path = os.path.join(category_score_path, f"{base_name}{suffix}_visual_score.json")
+
+                with open(vid_score_path, 'w', encoding='utf-8') as f:
+                    json.dump(reward, f, ensure_ascii=False, indent=4)
+
+            # 计算类别均值
+            mean_reward = {
+                'VQ': sum(r['VQ'] for r in all_rewards)/len(all_rewards),
+                'MQ': sum(r['MQ'] for r in all_rewards)/len(all_rewards),
+                'TA': sum(r['TA'] for r in all_rewards)/len(all_rewards),
+            }
+            step_results[category] = mean_reward
+
+        # 计算 all 类别均值
+        all_cat_rewards = [v for k, v in step_results.items() if k != 'all']
+        if all_cat_rewards:
+            step_results['all'] = {
+                'VQ': sum(r['VQ'] for r in all_cat_rewards)/len(all_cat_rewards),
+                'MQ': sum(r['MQ'] for r in all_cat_rewards)/len(all_cat_rewards),
+                'TA': sum(r['TA'] for r in all_cat_rewards)/len(all_cat_rewards),
+                'Overall': sum(r['VQ'] + r['MQ'] + r['TA'] for r in all_cat_rewards)/len(all_cat_rewards),
+            }
+
+        all_results[step] = step_results
+        if len(step_results) == 0:
+            print(f"⚠️ Step {step} produced no category scores.")
+        print(f"✅ Step {step} completed")
+
+    # 保存 step 汇总分数 JSON
+    print(f"\n💾 Saving results...")
+    # 检查是否需要添加step信息到文件名
+    if (args.video_save_path_subdir_name == args.video_eval_video_quality_output_subdir_name and 
+        args.specific_steps is not None and len(args.specific_steps) > 0):
+        steps_str = "_".join(map(str, sorted(args.specific_steps)))
+        output_json_filename = f"eval_video_reward_results_steps_{steps_str}.json"
+    else:
+        output_json_filename = "eval_video_reward_results.json"
+    
+    output_json = os.path.join(score_root, output_json_filename)
+    with open(output_json, 'w', encoding='utf-8') as f:
+        json.dump(all_results, f, ensure_ascii=False, indent=4)
+    print(f"💾 Results saved to: {output_json}")
+    if len(all_results) == 0:
+        print("⚠️ Final results are empty. Usually this means no valid step/category/video was matched.")
+
+    # 检查是否需要合并多个step文件
+    if (args.video_save_path_subdir_name == args.video_eval_video_quality_output_subdir_name and 
+        args.specific_steps is not None and len(args.specific_steps) > 0):
+        print(f"🔄 Merging step files...")
+        merge_reward_results_files(score_root)
+
+    print(f"\n🎉 ===  VideoReward Evaluation Completed ===")
+    print(f"✅ Processed {len(steps)} steps")
+    print(f"📊 Results saved to: {output_json}")
