@@ -60,6 +60,8 @@ View more demos on our [website](https://mosi.cn/models/mova).
 
 We evaluate **MOVA-360p** (s_B=1.0, step 105000) on the [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) benchmark and compare this toolkit's scores against the MOVA technical report ([arXiv:2602.08794](https://arxiv.org/abs/2602.08794), Table 4).
 
+To reproduce these results, ensure your input directory contains only the `step_105000` subdirectory (i.e., organize your videos so that `--input_dir` points to a directory with a single `step_105000/` subfolder containing category directories).
+
 | Metric | Direction | Paper Score | mova_eval Score | Relative Error | Evaluated On |
 |--------|-----------|-------------|-----------------|---------------|-------------|
 | IS | ↑ | 4.269 | 4.344 | +1.8% | Verse-Bench (set1+2+3) |
@@ -198,51 +200,25 @@ Weights already included (small, committed to repo):
 
 ### 3. Run Evaluation
 
-#### Mode 1: Infer + Eval (full pipeline: checkpoint → inference → evaluation)
+#### Basic Usage
 
-Pass model checkpoint directory and inference script. The pipeline will:
-1. Run model inference to generate videos
-2. Evaluate all generated videos
-
-```bash
-bash scripts/run_eval.sh \
-    --checkpoint_dir /path/to/experiment \
-    --video_save_path_subdir_name eval_video_8s \
-    --prompt_meta_json /path/to/benchmark.json \
-    --video_second 8 \
-    --infer_script /path/to/infer_script.sh \
-    --specific_steps 105000
-```
-
-The inference script must accept these arguments:
-- `--checkpoint_dir <path>` — Checkpoint root directory
-- `--prompt_meta_json <path>` — Benchmark prompt JSON
-- `--output_subdir <name>` — Output subdirectory name
-- `--video_second <int>` — Video duration (optional)
-- `--specific_steps <steps>` — Step numbers (optional)
-
-Pass extra arguments to the inference script via `--infer_extra_args`:
-
-```bash
-bash scripts/run_eval.sh \
-    --checkpoint_dir /path/to/experiment \
-    --video_save_path_subdir_name eval_video_8s \
-    --prompt_meta_json /path/to/benchmark.json \
-    --video_second 8 \
-    --infer_script /path/to/infer_script.sh \
-    --infer_extra_args "--num_frames 129 --resolution 480p"
-```
-
-#### Mode 2: Eval Only (evaluate existing inference results)
-
-If you already have generated videos in the step/category/ layout, skip inference and only run evaluation:
+Use `--input_dir` to specify the directory containing generated videos organized in the step/category/ layout:
 
 ```bash
 bash scripts/run_eval.sh \
     --input_dir /path/to/experiment/eval_video_8s \
     --prompt_meta_json /path/to/benchmark.json \
-    --video_second 8 \
-    --specific_steps 105000
+    --video_second 8
+```
+
+Alternatively, specify `--checkpoint_dir` and `--video_save_path_subdir_name` separately:
+
+```bash
+bash scripts/run_eval.sh \
+    --checkpoint_dir /path/to/experiment \
+    --video_save_path_subdir_name eval_video_8s \
+    --prompt_meta_json /path/to/benchmark.json \
+    --video_second 8
 ```
 
 Resume (skip already-completed metrics):
@@ -254,6 +230,8 @@ bash scripts/run_eval.sh \
     --video_second 8 \
     --resume
 ```
+
+> **Note:** This toolkit is evaluation-only. To generate videos with MOVA, see the [MOVA repository](https://github.com/OpenMOSS/MOVA).
 
 ### Evaluation Types
 
@@ -304,10 +282,19 @@ A JSON file mapping video categories and item IDs to text prompts:
             "video_prompt": "A woman walking in the park",
             "audio_prompt": ["Footsteps on gravel"],
             "speech_prompt": {"speaker": "", "text": ""},
-            "first_frame_path": "/path/to/reference.png"
+            "first_frame_path": ""
         }
     }
 }
+```
+
+For [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) evaluation, we provide `verse_bench_prompts.json` in the repo root. It contains all 600 items (set1, set2, set3) with video/audio/speech prompts ready to use:
+
+```bash
+bash scripts/run_eval.sh \
+    --input_dir /path/to/your/eval_video_8s \
+    --prompt_meta_json verse_bench_prompts.json \
+    --video_second 8
 ```
 
 ### prompts.json (auto-generated)
@@ -346,7 +333,7 @@ python scripts/convert_prompts.py \
 
 ## Running Individual Metrics
 
-Each metric can be run standalone on a flat directory of videos:
+Each metric can be run standalone on a flat directory of videos (without the step/category/ layout). These standalone scripts accept a flat `-i` directory of `.mp4` files, unlike the pipeline scripts used by `run_eval.sh` which expect the step/category/ structure.
 
 ```bash
 # VideoReward (requires prompts.json)

@@ -13,13 +13,12 @@
 #
 # Usage:
 #   bash run_eval.sh \
-#     --checkpoint_dir /path/to/experiment \
-#     --video_save_path_subdir_name eval_video_8s \
+#     --input_dir /path/to/experiment/eval_video_8s \
 #     --prompt_meta_json /path/to/benchmark.json \
 #     --video_second 8
 #
 # Options:
-#   --specific_steps 105000       Evaluate specific step(s)
+#   --input_dir <path>            Direct path to eval video directory (shorthand)
 #   --eval_type eval              eval / without_lip / lip_only / amp_only / video_only
 #   --resume                      Skip already-completed metrics
 #   --offline                     Force offline mode (no HuggingFace downloads)
@@ -66,8 +65,8 @@ PROMPT_META_JSON="${PROMPT_META_JSON:-}"
 VIDEO_SECOND="${VIDEO_SECOND:-8}"
 
 # ----- Optional parameters -----
+INPUT_DIR="${INPUT_DIR:-}"
 EVAL_TYPE="${EVAL_TYPE:-eval}"
-SPECIFIC_STEPS="${SPECIFIC_STEPS:-}"
 RESUME="${RESUME:-}"
 VIDEO_REWARD_FPS="${VIDEO_REWARD_FPS:-2}"
 
@@ -82,8 +81,8 @@ while [ $# -gt 0 ]; do
     --prompt_meta_json)   PROMPT_META_JSON="$2"; shift 2 ;;
     --video_second=*)     VIDEO_SECOND="${1#*=}"; shift ;;
     --video_second)       VIDEO_SECOND="$2"; shift 2 ;;
-    --specific_steps=*)   SPECIFIC_STEPS="${1#*=}"; shift ;;
-    --specific_steps)     SPECIFIC_STEPS="$2"; shift 2 ;;
+    --input_dir=*)        INPUT_DIR="${1#*=}"; shift ;;
+    --input_dir)          INPUT_DIR="$2"; shift 2 ;;
     --eval_type=*)        EVAL_TYPE="${1#*=}"; shift ;;
     --eval_type)          EVAL_TYPE="$2"; shift 2 ;;
     --resume)             RESUME=1; shift ;;
@@ -93,13 +92,14 @@ while [ $# -gt 0 ]; do
       echo "Usage: $0 [options]"
       echo ""
       echo "Required:"
-      echo "  --checkpoint_dir <path>                Checkpoint root directory"
-      echo "  --video_save_path_subdir_name <name>   Video save subdirectory name"
       echo "  --prompt_meta_json <path>              Nested benchmark prompt JSON"
       echo "  --video_second <int>                   Video duration in seconds (default: 8)"
       echo ""
+      echo "Input (one of):"
+      echo "  --input_dir <path>                     Direct path to eval video directory"
+      echo "  --checkpoint_dir + --video_save_path_subdir_name   Combined = eval video dir"
+      echo ""
       echo "Optional:"
-      echo "  --specific_steps <steps>               Comma-separated step numbers"
       echo "  --eval_type <type>                     eval / without_lip / lip_only / amp_only / video_only"
       echo "  --video_reward_fps <fps>               FPS for VideoReward sampling (default: 2)"
       echo "  --resume                               Skip already-completed metrics"
@@ -111,9 +111,17 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# ----- Resolve input path -----
+# --input_dir is a shorthand: input_dir = checkpoint_dir/video_save_path_subdir_name
+if [ -n "$INPUT_DIR" ]; then
+    CHECKPOINT_DIR="$(dirname "$INPUT_DIR")"
+    VIDEO_SAVE_PATH_SUBDIR_NAME="$(basename "$INPUT_DIR")"
+fi
+
 # ----- Validate required parameters -----
 if [ -z "$CHECKPOINT_DIR" ] || [ -z "$VIDEO_SAVE_PATH_SUBDIR_NAME" ] || [ -z "$PROMPT_META_JSON" ]; then
-    echo "Error: --checkpoint_dir, --video_save_path_subdir_name, and --prompt_meta_json are required." >&2
+    echo "Error: --prompt_meta_json is required, and either --input_dir or both" >&2
+    echo "       --checkpoint_dir and --video_save_path_subdir_name must be provided." >&2
     exit 1
 fi
 
@@ -179,12 +187,6 @@ esac
 # ----- Build common args -----
 EXP_ROOT="${CHECKPOINT_DIR%/}"
 
-# specific_steps: split comma-separated, pass as space-separated for nargs="+"
-STEPS_ARGS=""
-if [ -n "$SPECIFIC_STEPS" ]; then
-    STEPS_ARGS="--specific_steps $(echo $SPECIFIC_STEPS | tr ',' ' ')"
-fi
-
 # ===== Print config =====
 echo "========================================"
 echo "MOVA Evaluation Pipeline"
@@ -194,7 +196,7 @@ echo "Video subdir:    $VIDEO_SAVE_PATH_SUBDIR_NAME"
 echo "Prompt JSON:     $PROMPT_META_JSON"
 echo "Video seconds:   $VIDEO_SECOND"
 echo "Eval type:       $EVAL_TYPE"
-echo "Specific steps:  ${SPECIFIC_STEPS:-all}"
+echo "Input dir:       ${INPUT_DIR:-$CHECKPOINT_DIR/$VIDEO_SAVE_PATH_SUBDIR_NAME}"
 echo "========================================"
 
 # ===== 1. Audio Amplitude & Loudness =====
@@ -218,8 +220,7 @@ if [ "$RUN_AMPLITUDE" -eq 1 ]; then
         if $PYTHON_AUDIO_AMPLITUDE "$SCRIPT_AUDIO_AMPLITUDE" \
                 -i "$EXP_ROOT" \
                 --prompt_meta_json "$PROMPT_META_JSON" \
-                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
-                $STEPS_ARGS; then
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME"; then
             echo "  [OK] Audio Amplitude & Loudness"
         else
             echo "  [FAILED] Audio Amplitude & Loudness"
@@ -250,8 +251,7 @@ if [ "$RUN_DNSMOS" -eq 1 ]; then
         if $PYTHON_DNSMOS "$SCRIPT_DNSMOS" \
                 -i "$EXP_ROOT" \
                 --prompt_meta_json "$PROMPT_META_JSON" \
-                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
-                $STEPS_ARGS; then
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME"; then
             echo "  [OK] DNSMOS"
         else
             echo "  [FAILED] DNSMOS"
@@ -298,8 +298,7 @@ if [ "$RUN_AV_QUALITY" -eq 1 ]; then
                 --prompt_meta_json "$PROMPT_META_JSON" \
                 --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
                 --dover_opt "$_dover_opt" \
-                --duration "$VIDEO_SECOND" \
-                $STEPS_ARGS; then
+                --duration "$VIDEO_SECOND"; then
             echo "  [OK] AV Quality"
         else
             echo "  [FAILED] AV Quality"
@@ -335,8 +334,7 @@ if [ "$RUN_REWARD" -eq 1 ]; then
                 --prompt_meta_json "$PROMPT_META_JSON" \
                 --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
                 --reward_model "$_reward_model" \
-                --fps "$VIDEO_REWARD_FPS" \
-                $STEPS_ARGS; then
+                --fps "$VIDEO_REWARD_FPS"; then
             echo "  [OK] VideoReward"
         else
             echo "  [FAILED] VideoReward"
@@ -368,8 +366,7 @@ if [ "$RUN_AUDIO_IS_CLAP" -eq 1 ]; then
         if $PYTHON_AUDIO_QUALITY "$SCRIPT_AUDIO_QUALITY" \
                 -i "$EXP_ROOT" \
                 --prompt_meta_json "$PROMPT_META_JSON" \
-                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
-                $STEPS_ARGS; then
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME"; then
             echo "  [OK] Audio IS + CLAP"
         else
             echo "  [FAILED] Audio IS + CLAP"
@@ -401,8 +398,7 @@ if [ "$RUN_LIP" -eq 1 ]; then
         if $PYTHON_LIP_QUALITY "$SCRIPT_LIP_QUALITY" \
                 -i "$EXP_ROOT" \
                 --prompt_meta_json "$PROMPT_META_JSON" \
-                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
-                $STEPS_ARGS; then
+                --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME"; then
             echo "  [OK] Lip Sync"
         else
             echo "  [FAILED] Lip Sync"
