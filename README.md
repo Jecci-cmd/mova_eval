@@ -77,40 +77,6 @@ We evaluate **MOVA-360p** (s_B=1.0, step 105000) on the [Verse-Bench](https://hu
 - Small differences between mova_eval and paper scores (<2% relative error for 5 of 6 metrics) are expected due to minor variations in model checkpoints and inference configurations.
 - cpCER (0.177) is reported in the paper but not currently included in this toolkit (it requires a dedicated ASR pipeline).
 
-### Reproducing Paper Results
-
-To reproduce the Table 4 results, prepare the following:
-
-1. **Videos**: Generate MOVA-360p videos on Verse-Bench (set1=205, set2=295, set3=100) and organize them under `<checkpoint_dir>/<video_subdir>/step_105000/{set1,set2,set3}/`.
-
-2. **Prompt JSON**: Create a Verse-Bench-only prompt JSON containing only the set1, set2, set3 categories. You can extract it from the full benchmark JSON:
-   ```python
-   import json
-   with open("full_benchmark.json") as f:
-       data = json.load(f)
-   verse_bench = {k: data[k] for k in ["set1", "set2", "set3"] if k in data}
-   with open("verse_bench_prompts.json", "w") as f:
-       json.dump(verse_bench, f, ensure_ascii=False, indent=2)
-   ```
-
-3. **Run evaluation** (eval-only mode, on existing videos):
-   ```bash
-   bash scripts/run_eval.sh \
-       --checkpoint_dir /path/to/checkpoint_dir \
-       --video_save_path_subdir_name eval_universe \
-       --prompt_meta_json verse_bench_prompts.json \
-       --video_second 8 \
-       --specific_steps 105000
-   ```
-
-4. **Read results**: After evaluation, check the aggregate JSON files in the checkpoint directory:
-   - `eval_audio_scores_means.json` → IS (key: `all` under `IS.step_105000`)
-   - `eval_dnsmos_scores_means.json` → DNSMOS P808_MOS (key: `set3` under `P808_MOS.step_105000`)
-   - `eval_av_scores_means.json` → DeSync, IB-Score (key: `all` under each metric)
-   - `eval_lip_scores_means.json` → LSE-D, LSE-C (key: `set3` under each metric)
-
-   With a Verse-Bench-only prompt JSON, the `all` key equals the mean of set1/set2/set3 means, which matches the paper's aggregation protocol.
-
 ## Directory Structure
 
 ```
