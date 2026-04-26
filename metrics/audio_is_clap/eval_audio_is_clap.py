@@ -332,10 +332,12 @@ def main():
 
     args = parser.parse_args()
 
-    # Load meta and build id_to_prompt
-    with open(args.prompt_meta_json, 'r', encoding='utf-8') as f:
-        meta_dict = json.load(f)
-    id_to_prompt = build_id_to_prompt_from_meta(meta_dict)
+    # Load meta and build id_to_prompt (only needed in pipeline mode)
+    id_to_prompt = {}
+    if args.input_dir_direct is None and args.prompt_meta_json is not None:
+        with open(args.prompt_meta_json, 'r', encoding='utf-8') as f:
+            meta_dict = json.load(f)
+        id_to_prompt = build_id_to_prompt_from_meta(meta_dict)
 
     # Direct mode
     if args.input_dir_direct is not None and len(args.input_dir_direct) > 0:

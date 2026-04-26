@@ -348,34 +348,33 @@ python scripts/convert_prompts.py \
 
 ## Running Individual Metrics
 
-Each metric can be run standalone on a flat directory of videos (without the step/category/ layout). These standalone scripts accept a flat `-i` directory of `.mp4` files, unlike the pipeline scripts used by `run_eval.sh` which expect the step/category/ structure.
+Each metric can be run standalone on a flat directory of videos (without the step/category/ layout). Use `--input_dir_direct` for standalone mode; the `-i` / `--exp_root` flag is for pipeline mode only (used by `run_eval.sh`).
 
 ```bash
-# VideoReward (requires prompts.json)
+# VideoReward (requires GPU; prompts optional in direct mode)
 python metrics/video_reward/eval_video_reward.py \
-    -i /path/to/videos \
-    --prompts_json /path/to/videos/prompts.json \
+    --input_dir_direct /path/to/videos \
+    --reward_model ./metrics/video_reward/checkpoints \
     --fps 2
 
 # AV Quality (DeSync, IB-Score, AV-Align)
 python metrics/av_quality/eval_av_quality.py \
-    -i /path/to/videos \
+    --input_dir_direct /path/to/videos \
     --duration 8.0
 
-# Audio IS + CLAP (CLAP requires prompts.json)
+# Audio IS + CLAP (CLAP requires --prompt_meta_json; IS works without it)
 python metrics/audio_is_clap/eval_audio_is_clap.py \
-    -i /path/to/videos \
-    --prompts_json /path/to/videos/prompts.json
+    --input_dir_direct /path/to/videos
 
 # DNSMOS
 python metrics/dnsmos/eval_dnsmos.py \
-    -i /path/to/videos
+    --input_dir_direct /path/to/videos
 
 # Audio Amplitude
 python metrics/audio_amplitude/eval_audio_amplitude.py \
-    -i /path/to/videos
+    --input_dir_direct /path/to/videos
 
-# Lip Sync (no prompts needed, standalone mode)
+# Lip Sync (no prompts needed)
 python models/wav2lip/evaluation/syncnet_python/eval_lip_sync.py \
     --input_dir_direct /path/to/videos
 ```

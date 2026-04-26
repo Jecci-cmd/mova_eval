@@ -522,6 +522,6 @@ def imagebind_huge(pretrained=False):
     #             progress=True,
     #         )
 
-        model.load_state_dict(torch.load(cache_path, weights_only=True))
+        model.load_state_dict(torch.load(cache_path, map_location='cpu', weights_only=True))
 
     return model

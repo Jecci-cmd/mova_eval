@@ -104,7 +104,7 @@ def extract(args):
                         collate_fn=error_avoidance_collate)
 
     sync_model = Synchformer().to(device).eval()
-    sd = torch.load(_syncformer_ckpt_path, weights_only=True)
+    sd = torch.load(_syncformer_ckpt_path, map_location=device, weights_only=True)
     sync_model.load_state_dict(sd)
 
     cmp_encode_video_with_sync = torch.compile(encode_video_with_sync)

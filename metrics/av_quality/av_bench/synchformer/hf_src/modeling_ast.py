@@ -28,7 +28,38 @@ from torch.nn import BCEWithLogitsLoss, CrossEntropyLoss, MSELoss
 from transformers.activations import ACT2FN
 from transformers.modeling_outputs import BaseModelOutput, BaseModelOutputWithPooling, SequenceClassifierOutput
 from transformers.modeling_utils import PreTrainedModel
-from transformers.pytorch_utils import find_pruneable_heads_and_indices, prune_linear_layer
+try:
+    from transformers.pytorch_utils import find_pruneable_heads_and_indices, prune_linear_layer
+except ImportError:
+    # Removed in transformers >= 4.42; provide local implementations
+    def find_pruneable_heads_and_indices(heads, n_heads, head_size, already_pruned_heads):
+        mask = torch.ones(n_heads * head_size)
+        heads = set(heads) - already_pruned_heads
+        for head in heads:
+            mask[head * head_size : (head + 1) * head_size] = 0
+        mask = mask.view(1, -1).repeat(1, 1).eq(1)
+        indices = torch.arange(mask.shape[-1])[~mask[0]]
+        return heads, indices
+
+    def prune_linear_layer(layer, index, dim=0):
+        index = index.to(layer.weight.device)
+        W = layer.weight.index_select(dim, index).clone().detach()
+        if layer.bias is not None:
+            if dim == 1:
+                b = layer.bias.clone().detach()
+            else:
+                b = layer.bias[index].clone().detach()
+        new_size = list(layer.weight.size())
+        new_size[dim] = len(index)
+        new_layer = nn.Linear(new_size[1], new_size[0], bias=layer.bias is not None)
+        new_layer.weight.requires_grad = False
+        new_layer.weight.copy_(W)
+        new_layer.weight.requires_grad = True
+        if layer.bias is not None:
+            new_layer.bias.requires_grad = False
+            new_layer.bias.copy_(b)
+            new_layer.bias.requires_grad = True
+        return new_layer
 from transformers.models.audio_spectrogram_transformer.modeling_audio_spectrogram_transformer import ASTConfig
 from transformers.utils import add_code_sample_docstrings, add_start_docstrings, add_start_docstrings_to_model_forward, logging
 
@@ -477,6 +508,16 @@ class ASTModel(ASTPreTrainedModel):
         for layer, heads in heads_to_prune.items():
             self.encoder.layer[layer].attention.prune_heads(heads)
 
+    @staticmethod
+    def _get_head_mask(head_mask, num_hidden_layers):
+        """Compatibility shim for removed PreTrainedModel.get_head_mask."""
+        if head_mask is None:
+            return [None] * num_hidden_layers
+        if isinstance(head_mask, torch.Tensor):
+            head_mask = head_mask.unsqueeze(0).unsqueeze(0).unsqueeze(-1).unsqueeze(-1)
+            head_mask = head_mask.expand(num_hidden_layers, -1, -1, -1, -1)
+        return head_mask
+
     @add_start_docstrings_to_model_forward(AUDIO_SPECTROGRAM_TRANSFORMER_INPUTS_DOCSTRING)
     @add_code_sample_docstrings(
         checkpoint=_CHECKPOINT_FOR_DOC,
@@ -508,7 +549,7 @@ class ASTModel(ASTPreTrainedModel):
         # attention_probs has shape bsz x n_heads x N x N
         # input head_mask has shape [num_heads] or [num_hidden_layers x num_heads]
         # and head_mask is converted to shape [num_hidden_layers x batch x num_heads x seq_length x seq_length]
-        head_mask = self.get_head_mask(head_mask, self.config.num_hidden_layers)
+        head_mask = self._get_head_mask(head_mask, self.config.num_hidden_layers)
 
         embedding_output = self.embeddings(input_values)
 

@@ -38,7 +38,7 @@ class ExtractionModels(nn.Module):
 
         print("[3/4] Loading Synchformer model...")
         self.synchformer = Synchformer().eval()
-        sd = torch.load(_syncformer_ckpt_path, weights_only=True)
+        sd = torch.load(_syncformer_ckpt_path, map_location='cpu', weights_only=True)
         self.synchformer.load_state_dict(sd)
         print("Synchformer loaded successfully.\n")
 

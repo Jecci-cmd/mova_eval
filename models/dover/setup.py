@@ -6,6 +6,8 @@ version_file = "dover/version.py"
 
 
 def readme():
+    if not os.path.exists("README.md"):
+        return ""
     with open("README.md", encoding="utf-8") as f:
         content = f.read()
     return content
@@ -19,7 +21,10 @@ def get_version():
 
 def get_requirements(filename="requirements.txt"):
     here = os.path.dirname(os.path.realpath(__file__))
-    with open(os.path.join(here, filename), "r") as f:
+    req_path = os.path.join(here, filename)
+    if not os.path.exists(req_path):
+        return []
+    with open(req_path, "r") as f:
         requires = [line.replace("\n", "") for line in f.readlines()]
     return requires
 

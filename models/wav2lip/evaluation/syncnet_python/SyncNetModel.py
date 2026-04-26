@@ -10,7 +10,7 @@ def save(model, filename):
         print("%s saved."%filename);
 
 def load(filename):
-    net = torch.load(filename)
+    net = torch.load(filename, map_location='cpu')
     return net;
     
 class S(nn.Module):

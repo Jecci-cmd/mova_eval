@@ -9,7 +9,6 @@ allow-direct-references = true
 name = "imagebind"
 version = "1.0.0"
 description = "Fork of ImageBind"
-readme = "README.md"
 requires-python = ">=3.9"
 classifiers = [
   "Programming Language :: Python :: 3",
