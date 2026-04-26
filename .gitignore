@@ -62,3 +62,7 @@ Thumbs.db
 
 # Prompt files with local paths (users should create their own)
 # verse_bench_prompts.json is included with cleaned paths
+
+# Downloaded models (use download_weights.sh instead)
+models/Qwen2-VL-2B-Instruct/
+models/.lock/

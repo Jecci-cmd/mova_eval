@@ -316,12 +316,12 @@ def main():
     parser = argparse.ArgumentParser(description="Audio IS + CLAP Evaluation with step/category support")
     parser.add_argument('-i', "--exp_root", type=str,
                         default=None,
-                        help="exp dir, eg OpenVeo3-TI2VA-xxx")
+                        help="experiment root directory")
     parser.add_argument("--prompt_meta_json", type=str,
                         default=None,
                         help="Path to input meta JSON template")
 
-    parser.add_argument("--video_save_path_subdir_name", type=str, default="eval_video_hd_8s_new_demo",
+    parser.add_argument("--video_save_path_subdir_name", type=str, default="eval_videos",
                         help="Subdirectory under exp_root where generated videos are saved")
     parser.add_argument("--video_eval_audio_output_subdir_name", type=str, default=None,
                         help="Subdirectory under exp_root where audio evaluation results will be saved (default: same as --video_save_path_subdir_name)")

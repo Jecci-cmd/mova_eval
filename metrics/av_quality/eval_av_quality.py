@@ -337,7 +337,7 @@ def evaluate_audio_video(
         ib_video = ib_video.to(device)
         ib_audio = ib_audio.squeeze(1).to(device)
 
-        with torch.cuda.amp.autocast():
+        with torch.amp.autocast("cuda"):
             ib_video_features = encode_video_with_imagebind(models.imagebind, ib_video).cpu()
             ib_audio_features = models.imagebind({ModalityType.AUDIO: ib_audio})[ModalityType.AUDIO].cpu().detach()
 
@@ -358,7 +358,7 @@ def evaluate_audio_video(
         sync_video = sync_video.to(device)
         
 
-        with torch.cuda.amp.autocast():
+        with torch.amp.autocast("cuda"):
             sync_audio_features = encode_audio_with_sync(models.synchformer, sync_audio, models.sync_mel_spectrogram).cpu()
             sync_video_features = encode_video_with_sync(models.synchformer, sync_video).cpu().detach()
 
@@ -370,7 +370,7 @@ def evaluate_audio_video(
 
         print(f"📊 Processing {total_samples} samples in batches of {batch_size}")
 
-        with torch.cuda.amp.autocast():
+        with torch.amp.autocast("cuda"):
             for i in range(0, total_samples, batch_size):
                 sync_video_batch = sync_video_features[i:i + batch_size].to(device)
                 sync_audio_batch = sync_audio_features[i:i + batch_size].to(device)
@@ -427,14 +427,14 @@ def evaluate_audio_video(
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('-i', "--exp_root", type=str, default=None, help="Experiment root directory, e.g., OpenVeo3-TI2VA-xxx")
+    parser.add_argument('-i', "--exp_root", type=str, default=None, help="Experiment root directory, e.g., /path/to/experiment")
     parser.add_argument('-d', '--dover_opt', type=str,
                         default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'models', 'dover', 'dover.yml'))
     parser.add_argument('--device', type=str, default="cuda")
     parser.add_argument("--prompt_meta_json", type=str, default=None, help="Path to input meta JSON template")
 
     parser.add_argument(
-        "--video_save_path_subdir_name", type=str, default="eval_video_hd_8s_new_demo",
+        "--video_save_path_subdir_name", type=str, default="eval_videos",
         help="Subdirectory name under exp_root where generated videos are saved"
     )
     parser.add_argument(

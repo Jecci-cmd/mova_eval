@@ -272,9 +272,6 @@ def build_categories_from_meta(meta_dict: Dict) -> List[str]:
             prompts = [(k, v['prompt']) for k, v in items.items() if isinstance(v, dict) and 'prompt' in v]
             if prompts:
                 categories.append(category)
-    # Always include extra category if required
-    if 'emby_speech' not in categories:
-        categories.append('emby_speech')
     return categories
 
 
@@ -313,7 +310,7 @@ def main():
                         default=None,
                         help='Path to input meta JSON template')
 
-    parser.add_argument('--video_save_path_subdir_name', type=str, default='eval_video_hd_8s_new_demo',
+    parser.add_argument('--video_save_path_subdir_name', type=str, default='eval_videos',
                         help='Subdir under exp_root where generated videos are saved')
     parser.add_argument('--video_eval_video_quality_output_subdir_name', type=str, default=None,
                         help='Output subdir under exp_root where lip evaluation results are saved (default: same as --video_save_path_subdir_name)')

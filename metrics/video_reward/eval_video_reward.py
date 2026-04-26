@@ -419,7 +419,7 @@ if __name__ == "__main__":
     parser.add_argument('--device', type=str, default='cuda:0')
 
     parser.add_argument(
-        "--video_save_path_subdir_name", type=str, default="eval_video_hd_8s_new_demo",
+        "--video_save_path_subdir_name", type=str, default="eval_videos",
         help="Subdirectory name under exp_root where generated videos are saved"
     )
     parser.add_argument(
@@ -504,7 +504,7 @@ if __name__ == "__main__":
         import sys
         sys.exit(1)
 
-    # eval_root = os.path.join(args.exp_root, "eval_video_hd_8s_new_demo")
+    # eval_root = os.path.join(args.exp_root, args.video_save_path_subdir_name)
     # score_root = os.path.join(args.exp_root, "eval_video_reward")
 
     os.makedirs(score_root, exist_ok=True)
