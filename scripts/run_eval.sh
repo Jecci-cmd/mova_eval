@@ -284,6 +284,7 @@ if [ "$RUN_AV_QUALITY" -eq 1 ]; then
         # TORCH_HOME: search candidate dirs for ImageBind weights
         if [ -z "$TORCH_HOME" ]; then
             _torch_home_candidates=(
+                "$REPO_ROOT/models/imagebind"
                 "$HOME/.cache/torch"
             )
             for _c in "${_torch_home_candidates[@]}"; do

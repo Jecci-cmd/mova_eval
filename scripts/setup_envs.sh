@@ -65,8 +65,7 @@ create_env "mova_eval_av"     "$ENVS_DIR/requirements_av.txt" \
     "models/clap" "metrics/av_quality/av_bench"
 create_env "mova_eval_audio"  "$ENVS_DIR/requirements_audio.txt" \
     "models/clap"
-create_env "mova_eval_dnsmos" "$ENVS_DIR/requirements_dnsmos.txt" \
-    "models/clap"
+create_env "mova_eval_dnsmos" "$ENVS_DIR/requirements_dnsmos.txt"
 
 echo ""
 echo "========================================"

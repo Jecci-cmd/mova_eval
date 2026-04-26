@@ -85,8 +85,15 @@ To reproduce these results, ensure your input directory contains only the `step_
 mova_eval/
 ├── scripts/
 │   ├── run_eval.sh              # Main evaluation pipeline
+│   ├── setup_envs.sh            # Create conda environments
+│   ├── set_env.sh               # Set Python interpreter paths
 │   ├── convert_prompts.py       # Convert prompt formats to prompts.json
 │   └── download_weights.sh      # Download pretrained model weights
+├── envs/
+│   ├── requirements_visual.txt  # VideoReward dependencies
+│   ├── requirements_av.txt      # AV Quality + Lip Sync dependencies
+│   ├── requirements_audio.txt   # Audio IS + CLAP dependencies
+│   └── requirements_dnsmos.txt  # DNSMOS + Audio Amplitude dependencies
 ├── metrics/
 │   ├── video_reward/            # VideoReward (VQ/MQ/TA/Video Reward Overall)
 │   ├── av_quality/              # DeSync, IB-Score, AV-Align
@@ -100,6 +107,7 @@ mova_eval/
 │   ├── imagebind/               # ImageBind (multi-modal embedding)
 │   ├── dover/                   # DOVER (video quality assessment)
 │   └── roberta-base/            # Roberta tokenizer/config (for CLAP)
+├── assets/                      # Logo and images
 └── README.md
 ```
 
@@ -146,6 +154,13 @@ pip install -r envs/requirements_visual.txt
 pip install -r envs/requirements_av.txt
 pip install -r envs/requirements_audio.txt
 pip install -r envs/requirements_dnsmos.txt
+
+# Install vendored model packages
+pip install -e ./models/imagebind --no-deps
+pip install -e ./models/dover --no-deps
+pip install -e ./models/pytorchvideo --no-deps
+pip install -e ./models/clap --no-deps
+pip install -e ./metrics/av_quality/av_bench --no-deps
 ```
 
 #### Using custom Python paths
@@ -188,15 +203,15 @@ Weights auto-downloaded by the script:
 - **SFD face detector** → `models/wav2lip/evaluation/syncnet_python/detectors/s3fd/weights/sfd_face.pth`
 - **ImageBind** → `$TORCH_HOME/hub/checkpoints/imagebind_huge.pth` (from `dl.fbaipublicfiles.com`)
 - **DOVER** → `models/dover/pretrained_weights/DOVER.pth` (from [GitHub releases](https://github.com/QualityAssessment/DOVER/releases/download/v0.1.0/DOVER.pth))
-- **PANNs Cnn14 for av_bench** → `metrics/av_quality/av_bench/pann_home/Cnn14_mAP=0.431.pth`
+- **PANNs Cnn14 for av_bench** → `metrics/av_quality/pann_home/Cnn14_16k_mAP=0.438.pth` (16kHz, used by DeSync) and `Cnn14_mAP=0.431.pth` (32kHz)
 
 Weights auto-downloaded on first use (by model code, requires network):
 - **Qwen2-VL-2B-Instruct** (base model for VideoReward) — from [HuggingFace](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct), or set `QWEN2VL_LOCAL_PATH`
 - **Roberta-base** (for CLAP text branch) — from HuggingFace, or place at `models/roberta-base/`
 
-Weights already included (small, committed to repo):
-- **DNSMOS ONNX** models → `metrics/dnsmos/DNSMOS/`
-- **Roberta-base tokenizer + model** → `models/roberta-base/`
+Weights already included (committed to repo):
+- **DNSMOS ONNX** models → `metrics/dnsmos/DNSMOS/` (4 ONNX files, ~4MB total)
+- **Roberta-base tokenizer + config** → `models/roberta-base/` (tokenizer files only; `pytorch_model.bin` is tracked via Git LFS)
 
 ### 3. Run Evaluation
 
@@ -360,9 +375,9 @@ python metrics/dnsmos/eval_dnsmos.py \
 python metrics/audio_amplitude/eval_audio_amplitude.py \
     -i /path/to/videos
 
-# Lip Sync (no prompts needed)
+# Lip Sync (no prompts needed, standalone mode)
 python models/wav2lip/evaluation/syncnet_python/eval_lip_sync.py \
-    -i /path/to/videos
+    --input_dir_direct /path/to/videos
 ```
 
 ## Output Format

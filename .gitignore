@@ -18,6 +18,8 @@ build/
 *.model
 !metrics/dnsmos/DNSMOS/*.onnx
 !metrics/dnsmos/pDNSMOS/*.onnx
+# Roberta-base model weight (needed by CLAP, tracked via Git LFS)
+!models/roberta-base/pytorch_model.bin
 
 # Core dumps
 core.*

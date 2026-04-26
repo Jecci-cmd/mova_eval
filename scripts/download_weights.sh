@@ -139,16 +139,25 @@ print('Converted and saved to $SYNC_FILE')
         echo "ImageBind weights already exist: $IB_FILE"
     fi
 
-    # PANNs Cnn14 for av_bench (used by av_quality DeSync, separate from the IS metric copy)
-    AV_PANN_DIR="$REPO_ROOT/metrics/av_quality/av_bench/pann_home"
-    AV_PANN_FILE="$AV_PANN_DIR/Cnn14_mAP=0.431.pth"
-    if [ ! -f "$AV_PANN_FILE" ]; then
-        echo "Downloading PANNs Cnn14 for av_bench..."
-        mkdir -p "$AV_PANN_DIR"
-        wget -q "https://zenodo.org/record/3987831/files/Cnn14_mAP%3D0.431.pth" \
-            -O "$AV_PANN_FILE" || echo "  Download failed. PANNs for av_bench not available."
+    # PANNs Cnn14 for av_bench (used by AV Quality extraction_models with sample_rate=16000)
+    # Code looks at metrics/av_quality/pann_home/ (../../pann_home relative to av_bench/panns/)
+    AV_PANN_DIR="$REPO_ROOT/metrics/av_quality/pann_home"
+    AV_PANN_FILE_16K="$AV_PANN_DIR/Cnn14_16k_mAP=0.438.pth"
+    AV_PANN_FILE_32K="$AV_PANN_DIR/Cnn14_mAP=0.431.pth"
+    mkdir -p "$AV_PANN_DIR"
+    if [ ! -f "$AV_PANN_FILE_16K" ]; then
+        echo "Downloading PANNs Cnn14 16kHz checkpoint for av_bench..."
+        wget -q "https://zenodo.org/record/3987831/files/Cnn14_16k_mAP%3D0.438.pth" \
+            -O "$AV_PANN_FILE_16K" || echo "  Download failed. Cnn14 16k for av_bench not available."
     else
-        echo "PANNs Cnn14 for av_bench already exists: $AV_PANN_FILE"
+        echo "PANNs Cnn14 16kHz for av_bench already exists: $AV_PANN_FILE_16K"
+    fi
+    if [ ! -f "$AV_PANN_FILE_32K" ]; then
+        echo "Downloading PANNs Cnn14 32kHz checkpoint for av_bench..."
+        wget -q "https://zenodo.org/record/3987831/files/Cnn14_mAP%3D0.431.pth" \
+            -O "$AV_PANN_FILE_32K" || echo "  Download failed. Cnn14 32k for av_bench not available."
+    else
+        echo "PANNs Cnn14 32kHz for av_bench already exists: $AV_PANN_FILE_32K"
     fi
 fi
 
