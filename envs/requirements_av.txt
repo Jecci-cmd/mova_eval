@@ -45,4 +45,4 @@ transformers>=4.45.0
 # Lip Sync deps
 python-speech-features>=0.6
 scipy>=1.10.0
-scenedetect>=0.6.0
+scenedetect>=0.6.0,<1.0.0

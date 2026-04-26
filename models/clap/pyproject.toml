@@ -53,3 +53,6 @@ classifiers = [
 [project.urls]
 "Homepage" = "https://github.com/LAION-AI/CLAP"
 "Bug Tracker" = "https://github.com/LAION-AI/CLAP/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]

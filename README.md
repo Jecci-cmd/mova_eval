@@ -211,7 +211,7 @@ Weights auto-downloaded on first use (by model code, requires network):
 
 Weights already included (committed to repo):
 - **DNSMOS ONNX** models → `metrics/dnsmos/DNSMOS/` (4 ONNX files, ~4MB total)
-- **Roberta-base tokenizer + config** → `models/roberta-base/` (tokenizer files only; `pytorch_model.bin` is tracked via Git LFS)
+- **Roberta-base tokenizer + config + weights** → `models/roberta-base/` (478MB; if missing after clone, download `pytorch_model.bin` from [HuggingFace roberta-base](https://huggingface.co/FacebookAI/roberta-base))
 
 ### 3. Run Evaluation
 
@@ -422,6 +422,10 @@ Example output for a step/category directory:
 `TORCH_HOME` controls where ImageBind weights are looked up (`$TORCH_HOME/checkpoints/imagebind_huge.pth`). The pipeline automatically searches common paths; set this variable if your weights are in a custom location.
 
 HuggingFace models (e.g., Qwen2-VL-2B-Instruct used by VideoReward) are cached in the default `~/.cache/huggingface/` directory. Set `HF_HOME` or `TRANSFORMERS_CACHE` to override.
+
+> **Note on optional dependencies:**
+> - **`descript-audiotools`**: Provides more accurate LUFS loudness measurement for Audio Amplitude. If not installed, `pyloudnorm` is used as a fallback. Install with `pip install descript-audiotools`.
+> - **`scenedetect`**: Used by Lip Sync for scene boundary detection. The current code uses the scenedetect 0.6+ API. If you encounter import errors, ensure `scenedetect>=0.6.0,<1.0.0`.
 
 ## Third-Party Components
 

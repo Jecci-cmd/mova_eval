@@ -128,7 +128,7 @@ print('Converted and saved to $SYNC_FILE')
 
     # ImageBind (auto-downloaded by torch.hub on first use, or download here)
     echo ""
-    IB_CACHE_DIR="${TORCH_HOME:-$HOME/.cache/torch}/hub/checkpoints"
+    IB_CACHE_DIR="${TORCH_HOME:-$HOME/.cache/torch}/checkpoints"
     IB_FILE="$IB_CACHE_DIR/imagebind_huge.pth"
     if [ ! -f "$IB_FILE" ]; then
         echo "Downloading ImageBind weights..."
