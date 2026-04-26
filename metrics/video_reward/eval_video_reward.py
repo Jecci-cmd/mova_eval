@@ -183,14 +183,41 @@ class VideoVLMRewardInference():
             Rewards: List[dict], N + 1 rewards of the B videos.
         """
         assert fps is None or num_frames is None, "fps and num_frames cannot be set at the same time."
-        
-        batch = self.prepare_batch(video_paths, prompts, fps, num_frames, max_pixels)
-        rewards = self.model(
-            return_dict=True,
-            **batch
-        )["logits"]
 
-        rewards = [{'VQ': reward[0].item(), 'MQ': reward[1].item(), 'TA': reward[2].item()} for reward in rewards]
+        batch = self.prepare_batch(video_paths, prompts, fps, num_frames, max_pixels)
+
+        # Get reward token IDs for extracting hidden states at special token positions
+        reward_token_ids = [
+            self.processor.tokenizer.convert_tokens_to_ids(t)
+            for t in ["<|VQ_reward|>", "<|MQ_reward|>", "<|TA_reward|>"]
+        ]
+
+        # Forward pass with hidden states to extract reward values via rm_head
+        outputs = self.model(
+            return_dict=True,
+            output_hidden_states=True,
+            **batch
+        )
+        # Use last-layer hidden states; shape: (batch, seq_len, hidden_size)
+        hidden_states = outputs.hidden_states[-1]
+
+        # Find positions of reward special tokens in the input_ids
+        input_ids = batch["input_ids"]  # (batch, seq_len)
+        rewards = []
+        for b in range(input_ids.shape[0]):
+            ids = input_ids[b]
+            reward_values = []
+            for rtid in reward_token_ids:
+                positions = (ids == rtid).nonzero(as_tuple=True)
+                if len(positions[0]) > 0:
+                    pos = positions[0][0].item()
+                    h = hidden_states[b, pos]  # (hidden_size,)
+                    reward_values.append(self.model.rm_head(h).item())
+                else:
+                    # Fallback: use last token hidden state
+                    reward_values.append(self.model.rm_head(hidden_states[b, -1]).item())
+            rewards.append({'VQ': reward_values[0], 'MQ': reward_values[1], 'TA': reward_values[2]})
+
         for i in range(len(rewards)):
             if use_norm:
                 rewards[i] = self._norm(rewards[i])
