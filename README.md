@@ -61,7 +61,7 @@ View more demos on our [website](https://mosi.cn/models/mova).
 
 We evaluate **MOVA-360p** (s_B=1.0, step 105000) on the [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) benchmark and [MyBench](#mybench) (our constructed benchmark) and compare this toolkit's scores against the MOVA technical report ([arXiv:2602.08794](https://arxiv.org/abs/2602.08794), Table 4).
 
-To reproduce these results, ensure your input directory contains only the `step_105000` subdirectory (i.e., organize your videos so that `--input_dir` points to a directory with a single `step_105000/` subfolder containing category directories).
+To reproduce these results, ensure your input directory contains only a single checkpoint subdirectory (e.g., `step_105000/` or any name) that holds the category directories (e.g., `--input_dir /path/to/eval_videos/` with `step_105000/multi-speaker/`, `step_105000/movie/`, etc. inside). The subdirectory name is not constrained — any single top-level folder under `--input_dir` will be used.
 
 ### Verse-Bench
 
@@ -298,13 +298,13 @@ MOVA_EVAL_OFFLINE=1 bash scripts/run_eval.sh --input_dir /path/to/videos ...
 ```
 checkpoint_dir/
 ├── video_save_path_subdir_name/
-│   ├── step_105000/
+│   ├── checkpoint_name/
 │   │   ├── category_a/
 │   │   │   ├── video_001.mp4
 │   │   │   └── video_002.mp4
 │   │   └── category_b/
 │   │       └── video_003.mp4
-│   └── step_200000/
+│   └── another_checkpoint/
 │       └── ...
 ```
 
