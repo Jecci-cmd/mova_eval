@@ -376,123 +376,17 @@ bash scripts/run_eval.sh \
 
 For MyBench cpCER evaluation, we provide `metrics/cpcer/references.txt` containing the 27 multi-speaker reference transcripts. See [cpCER Metric](#cpcer-metric) for details.
 
-## Running Individual Metrics
-
-Each metric can be run standalone on a flat directory of videos (without the step/category/ layout). Use `--input_dir_direct` for standalone mode; the `-i` / `--exp_root` flag is for pipeline mode only (used by `run_eval.sh`).
-
-```bash
-# VideoReward (requires GPU; prompts optional in direct mode)
-python metrics/video_reward/eval_video_reward.py \
-    --input_dir_direct /path/to/videos \
-    --reward_model ./metrics/video_reward/checkpoints \
-    --fps 2
-
-# AV Quality (DeSync, IB-Score, AV-Align)
-python metrics/av_quality/eval_av_quality.py \
-    --input_dir_direct /path/to/videos \
-    --duration 8.0
-
-# Audio IS + CLAP (CLAP requires --prompt_meta_json; IS works without it)
-python metrics/audio_is_clap/eval_audio_is_clap.py \
-    --input_dir_direct /path/to/videos
-
-# DNSMOS
-python metrics/dnsmos/eval_dnsmos.py \
-    --input_dir_direct /path/to/videos
-
-# Audio Amplitude
-python metrics/audio_amplitude/eval_audio_amplitude.py \
-    --input_dir_direct /path/to/videos
-
-# Lip Sync (no prompts needed)
-python models/wav2lip/evaluation/syncnet_python/eval_lip_sync.py \
-    --input_dir_direct /path/to/videos
-
-# cpCER (requires references and ASR API access)
-python metrics/cpcer/eval_cpcer.py \
-    --video_dir /path/to/multi-speaker/videos \
-    --references_txt /path/to/references.txt
-```
-```
-
-## Output Format
-
-Each metric produces:
-1. **Per-video JSON files** alongside the video files
-2. **Aggregated results file** with mean scores across all videos
-
-Example output for a step/category directory:
-
-```
-/path/to/videos/
-├── video_001.mp4
-├── video_001_eval_audio_amplitude_score.json
-├── video_001_eval_dnsmos_score.json
-├── video_001_av_score.json
-├── video_001_fps_2_visual_score.json
-├── video_001_eval_audio_score.json
-├── video_001_lip_score.json
-├── eval_audio_amplitude_results.json     # Aggregated amplitude
-├── eval_dnsmos_results.json              # Aggregated DNSMOS
-├── eval_av_quality_results.json          # Aggregated AV quality
-├── eval_video_reward_results.json        # Aggregated VideoReward
-├── eval_audio_is_clap_results.json       # Aggregated IS + CLAP
-└── eval_lip_sync_results.json            # Aggregated lip sync
-```
-
-## Environment Variables
-
-| Variable | Purpose | Default |
-|----------|---------|---------|
-| `PYTHON_VIDEO_REWARD` | Python path for VideoReward | `python` |
-| `PYTHON_AV_QUALITY` | Python path for AV Quality | `python` |
-| `PYTHON_AUDIO_QUALITY` | Python path for IS+CLAP | `python` |
-| `PYTHON_DNSMOS` | Python path for DNSMOS | `python` |
-| `PYTHON_AUDIO_AMPLITUDE` | Python path for Amplitude | `python` |
-| `PYTHON_LIP_QUALITY` | Python path for Lip Sync | `python` |
-| `PYTHON_CPCER` | Python path for cpCER | `python` |
-| `MOVA_EVAL_OFFLINE` | Force offline mode (no HF downloads) | `0` |
-| `QWEN2VL_LOCAL_PATH` | Local path to Qwen2-VL-2B-Instruct | Auto-detect |
-| `TORCH_HOME` | Root dir for torch model caches (ImageBind, etc.) | Auto-detect |
-| `CPCER_ASR_API_URL` | ASR API URL for cpCER | `https://studio.mosi.cn/api/v1/audio/transcriptions` |
-| `CPCER_ASR_API_KEY` | ASR API key for MOSS Transcribe Diarize | (required, get from https://studio.mosi.cn) |
-| `CPCER_ASR_MODEL` | ASR model name for cpCER | `moss-transcribe-diarize` |
-
-`TORCH_HOME` controls where ImageBind weights are looked up (`$TORCH_HOME/checkpoints/imagebind_huge.pth`). The pipeline automatically searches common paths; set this variable if your weights are in a custom location.
-
-HuggingFace models (e.g., Qwen2-VL-2B-Instruct used by VideoReward) are cached in the default `~/.cache/huggingface/` directory. Set `HF_HOME` or `TRANSFORMERS_CACHE` to override.
-
-> **Note on optional dependencies:**
-> - **`descript-audiotools`**: Provides more accurate LUFS loudness measurement for Audio Amplitude. If not installed, `pyloudnorm` is used as a fallback. Install with `pip install descript-audiotools`.
-> - **`scenedetect`**: Used by Lip Sync for scene boundary detection. The current code uses the scenedetect 0.6+ API. If you encounter import errors, ensure `scenedetect>=0.6.0,<1.0.0`.
-
 ## cpCER Metric
 
-**cpCER** (Concatenated Permutation Character Error Rate) evaluates multi-speaker conversational accuracy. It measures both the correctness of the conversational content and the correctness of speaker assignments.
+**cpCER** (Concatenated Permutation Character Error Rate) evaluates multi-speaker conversational accuracy by comparing ASR transcriptions against reference transcripts with Hungarian-matched speaker alignment. Lower is better. Only applicable to the 27 multi-speaker videos in MyBench.
 
-### How it works
+### Getting the API Key
 
-1. Extract audio from each video and send to MOSS Transcribe Diarize for transcription with speaker tags (`[S01]`, `[S02]`, etc.)
-2. Compare the ASR prediction against a human-annotated reference transcript
-3. Use the Hungarian algorithm to find the optimal speaker assignment between prediction and reference
-4. Compute character-level CER on the concatenated, optimally-aligned speaker texts
+cpCER requires **MOSS Transcribe Diarize** API access ([studio.mosi.cn](https://studio.mosi.cn)):
 
-Lower cpCER indicates more accurate conversation content and better speaker identification.
-
-> MyBench contains 132 items across 7 categories, but only the `multi-speaker` category (27 items) features multi-speaker conversational dialogues with ground-truth reference transcripts. The other categories (movie, shot-effect, anime, sports, games, others) may contain speech but are not structured as multi-speaker conversations, so cpCER is only applicable to these 27 videos.
-
-### Prerequisites
-
-- An API key for **MOSS Transcribe Diarize** (available at [studio.mosi.cn](https://studio.mosi.cn)). The model performs speaker-attributed transcription with automatic diarization. Configure via environment variables or command-line arguments:
-  - `CPCER_ASR_API_KEY` / `--asr_api_key` — API key (required)
-  - `CPCER_ASR_API_URL` / `--asr_api_url` — API endpoint URL (default: `https://studio.mosi.cn/api/v1/audio/transcriptions`)
-  - `CPCER_ASR_MODEL` / `--asr_model` — Model name (default: `moss-transcribe-diarize`)
-
-#### Getting the MOSS Transcribe Diarize API Key
-
-1. **Register an account**: Go to [https://studio.mosi.cn](https://studio.mosi.cn) and sign up (supports phone number or WeChat login).
-2. **Create an API key**: After logging in, navigate to **API Keys** (or go directly to [https://studio.mosi.cn/apikeys](https://studio.mosi.cn/apikeys)), then click **Create API Key**. Copy and save the generated key — it will only be shown once.
-3. **Configure the key**: Pass the key to the evaluation script using one of the following methods:
+1. Register at [https://studio.mosi.cn](https://studio.mosi.cn) (phone or WeChat login)
+2. Go to **API Keys** → **Create API Key**, copy the key
+3. Configure:
 
    ```bash
    # Option 1: Environment variable
@@ -505,16 +399,6 @@ Lower cpCER indicates more accurate conversation content and better speaker iden
        --asr_api_key "sk-your-api-key-here"
    ```
 
-> **Note**: MOSS Transcribe Diarize is a paid API. New accounts typically receive a small amount of free quota. Check your balance at [https://studio.mosi.cn](https://studio.mosi.cn).
-
-- Reference transcripts for the multi-speaker videos. We provide `metrics/cpcer/references.txt` containing 27 human-annotated multi-speaker reference transcripts for MyBench evaluation. Each line corresponds to one video (sorted by numeric prefix in filename):
-
-```
-[S01] That man looks like he's forty years old. [S02] It's fine. We still have a spare room.
-[S01] I can't shake the feeling that this isn't over yet. [S02] As long as we're still standing together, we can get through anything.
-...
-```
-
 ### Running cpCER
 
 ```bash
@@ -524,39 +408,16 @@ python metrics/cpcer/eval_cpcer.py \
     --references_txt metrics/cpcer/references.txt \
     --asr_api_key YOUR_API_KEY
 
-# Via run_eval.sh (cpCER only)
+# Via run_eval.sh
 bash scripts/run_eval.sh \
     --input_dir /path/to/experiment/eval_video_8s \
     --prompt_meta_json verse_bench_prompts.json \
     --video_second 8 \
     --eval_type cpcer_only \
     --references_txt metrics/cpcer/references.txt
-
-# With custom ASR configuration
-python metrics/cpcer/eval_cpcer.py \
-    --video_dir /path/to/multi-speaker/videos \
-    --references_txt metrics/cpcer/references.txt \
-    --asr_api_key YOUR_API_KEY \
-    --asr_api_url https://studio.mosi.cn/api/v1/audio/transcriptions \
-    --asr_model moss-transcribe-diarize
 ```
 
-The `--video_dir` argument should point to a directory containing multi-speaker `.mp4` files named with a numeric prefix (e.g., `001_xxx.mp4`, `002_xxx.mp4`). Videos are sorted by this prefix to align with the references.
-
-When using `run_eval.sh`, the default video directory is `$INPUT_DIR/multi-speaker`. Override with `--video_dir_cpcer`.
-
-### Output
-
-For each video, the script prints:
-- The ASR prediction and reference transcript
-- Per-sample cpCER score
-
-At the end, it prints the overall cpCER across all samples:
-```
-==============================
-Final cpCER (ALL): 17.6500%
-==============================
-```
+Videos in `--video_dir` should have numeric prefixes (e.g., `001_xxx.mp4`) aligned with lines in `references.txt`. When using `run_eval.sh`, the default directory is `$INPUT_DIR/multi-speaker`.
 
 ## Third-Party Components
 
