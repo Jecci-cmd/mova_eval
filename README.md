@@ -354,19 +354,18 @@ A JSON file mapping video categories and item IDs to text prompts:
 
 ```json
 {
-    "category_a": {
-        "item_001": {
-            "prompt": "A woman walking in the park",
-            "video_prompt": "A woman walking in the park",
-            "audio_prompt": ["Footsteps on gravel"],
-            "speech_prompt": {"speaker": "", "text": ""},
-            "first_frame_path": ""
+    "set1": {
+        "00000000": {
+            "prompt": "In a bright classroom, a smiling woman stands before a teal chalkboard...",
+            "video_prompt": "The video depicts a woman in a classroom setting...",
+            "audio_prompt": ["The sound of chalk writing."],
+            "speech_prompt": {"speaker": "the woman", "text": "Attention Is All You Need."}
         }
     }
 }
 ```
 
-Only `prompt` is required by the evaluation pipeline: it is extracted by `convert_prompts.py` into a flat `prompts.json` for metrics like VideoReward, CLAP, and IS. The `speech_prompt` field specifies the speaker and text for speech generation during video synthesis, and is not consumed by any evaluation metric. cpCER evaluation uses a separate `references.txt` file (see [cpCER Metric](#cpcer-metric)). The `video_prompt` and `audio_prompt` fields are for video generation pipelines that accept separate prompts for video and audio (e.g., MOVA's UniVerse multi-prompt generation), and are not consumed by any evaluation metric.
+Only `prompt` is required by the evaluation pipeline: it is extracted by `convert_prompts.py` into a flat `prompts.json` for metrics like VideoReward, CLAP, and IS. The `speech_prompt` field specifies the speaker and text for speech generation during video synthesis, and is not consumed by any evaluation metric. cpCER evaluation uses a separate `references.txt` file instead (see [cpCER Metric](#cpcer-metric)). The `video_prompt` and `audio_prompt` fields are for video generation pipelines that accept separate prompts for video and audio (e.g., MOVA's UniVerse multi-prompt generation), and are not consumed by any evaluation metric.
 
 For [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) evaluation, we provide `verse_bench_prompts.json` in the repo root. It contains all 600 items (set1, set2, set3) with video/audio/speech prompts ready to use:
 
