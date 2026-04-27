@@ -365,7 +365,7 @@ We provide `verse_bench_prompts.json` in the repo root with all 600 items ready 
 }
 ```
 
-Only `prompt` is required by the evaluation pipeline. The `speech_prompt` field specifies the speaker and text for speech generation during video synthesis and is not consumed by any evaluation metric. The `video_prompt` and `audio_prompt` fields are for video generation pipelines that accept separate prompts for video and audio (e.g., MOVA's UniVerse multi-prompt generation), and are not consumed by any evaluation metric.
+Only `prompt` is required by the evaluation pipeline. The other fields (`video_prompt`, `audio_prompt`, `speech_prompt`) are for video generation and not consumed by any evaluation metric.
 
 ```bash
 bash scripts/run_eval.sh \
