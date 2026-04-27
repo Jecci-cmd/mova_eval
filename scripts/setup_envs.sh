@@ -5,11 +5,12 @@
 # Usage:
 #   bash scripts/setup_envs.sh
 #
-# Creates 4 conda environments:
+# Creates 5 conda environments:
 #   mova_eval_visual  → VideoReward
 #   mova_eval_av      → AV Quality + Lip Sync
 #   mova_eval_audio   → Audio IS + CLAP
 #   mova_eval_dnsmos  → DNSMOS + Audio Amplitude
+#   mova_eval_cpcer   → cpCER
 #
 # After setup, source scripts/set_env.sh before running evaluation:
 #   source scripts/set_env.sh
@@ -66,6 +67,7 @@ create_env "mova_eval_av"     "$ENVS_DIR/requirements_av.txt" \
 create_env "mova_eval_audio"  "$ENVS_DIR/requirements_audio.txt" \
     "models/clap"
 create_env "mova_eval_dnsmos" "$ENVS_DIR/requirements_dnsmos.txt"
+create_env "mova_eval_cpcer"  "$ENVS_DIR/requirements_cpcer.txt"
 
 echo ""
 echo "========================================"
