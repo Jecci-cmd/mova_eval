@@ -378,28 +378,11 @@ bash scripts/run_eval.sh \
 
 For MyBench cpCER evaluation, we provide `metrics/cpcer/references.txt` containing the 27 multi-speaker reference transcripts. See [cpCER Metric](#cpcer-metric) for details.
 
-### prompts.json (auto-generated)
-
-The pipeline automatically generates a flat `prompts.json` in each category directory using `scripts/convert_prompts.py`. This maps video filename stems to prompt text:
-
-```json
-{
-    "video_001": "A woman walking in the park",
-    "video_002": "Waves crashing on the shore"
-}
-```
-
 ### Converting from other formats
 
-Use `scripts/convert_prompts.py` to convert:
+A helper script `scripts/convert_prompts.py` is available for converting other prompt formats into the nested `prompt_meta_json` format. This is not needed if you are using `verse_bench_prompts.json` directly.
 
 ```bash
-# From nested benchmark JSON (prompt_meta_json format)
-python scripts/convert_prompts.py \
-    --prompt_meta_json benchmark.json \
-    --video_dir /path/to/videos \
-    --output /path/to/videos/prompts.json
-
 # From generation_state.json (used by some inference pipelines)
 python scripts/convert_prompts.py \
     --generation_state /path/to/videos/generation_state.json \
