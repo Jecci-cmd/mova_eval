@@ -59,9 +59,9 @@ View more demos on our [website](https://mosi.cn/models/mova).
 
 ## Reproducibility Verification
 
-We evaluate **MOVA-360p** (s_B=1.0, step 105000) on the [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) benchmark and [MyBench](#mybench) (our constructed benchmark) and compare this toolkit's scores against the MOVA technical report ([arXiv:2602.08794](https://arxiv.org/abs/2602.08794), Table 4).
+We evaluate **MOVA-360p** on the [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) benchmark and [MyBench](#mybench) (our constructed benchmark) and compare this toolkit's scores against the MOVA technical report ([arXiv:2602.08794](https://arxiv.org/abs/2602.08794), Table 4).
 
-To reproduce these results, ensure your input directory contains only a single checkpoint subdirectory (e.g., `step_105000/` or any name) that holds the category directories (e.g., `--input_dir /path/to/eval_videos/` with `step_105000/multi-speaker/`, `step_105000/movie/`, etc. inside). The subdirectory name is not constrained — any single top-level folder under `--input_dir` will be used.
+To reproduce these results, ensure your input directory contains only a single checkpoint subdirectory that holds the category directories (e.g., `--input_dir /path/to/eval_videos/` with `checkpoint_name/multi-speaker/`, `checkpoint_name/movie/`, etc. inside). The subdirectory name is not constrained — any single top-level folder under `--input_dir` will be used.
 
 ### Verse-Bench
 
