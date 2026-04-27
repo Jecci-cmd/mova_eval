@@ -111,8 +111,11 @@ mova_eval/
 ├── metrics/
 │   ├── video_reward/            # VideoReward (VQ/MQ/TA/Video Reward Overall)
 │   ├── av_quality/              # DeSync, IB-Score, AV-Align
+│   │   └── av_bench/            #   AV alignment sub-module
 │   ├── audio_is_clap/           # IS + CLAP Score
 │   ├── dnsmos/                  # DNSMOS P808 MOS
+│   │   ├── DNSMOS/              #   ONNX models
+│   │   └── pDNSMOS/             #   P.835 variant
 │   ├── audio_amplitude/         # RMS Amplitude + LUFS Loudness
 │   └── cpcer/                   # cpCER (multi-speaker conversational accuracy)
 │       ├── eval_cpcer.py        #   Main evaluation script
@@ -121,12 +124,16 @@ mova_eval/
 │       └── speaker_timestamp_utils.py
 ├── models/
 │   ├── wav2lip/                 # Wav2Lip + SyncNet (lip sync eval)
+│   │   ├── evaluation/          #   SyncNet + face detection
+│   │   └── models/              #   Wav2Lip model definitions
 │   ├── pytorchvideo/            # PyTorchVideo (video backbone)
 │   ├── clap/                    # LAION-CLAP (audio-text embedding)
 │   ├── imagebind/               # ImageBind (multi-modal embedding)
 │   ├── dover/                   # DOVER (video quality assessment)
+│   ├── Qwen2-VL-2B-Instruct/   # Qwen2-VL (base model for VideoReward)
 │   └── roberta-base/            # Roberta tokenizer/config (for CLAP)
 ├── assets/                      # Logo and images
+├── verse_bench_prompts.json     # Verse-Bench prompt metadata
 └── README.md
 ```
 
