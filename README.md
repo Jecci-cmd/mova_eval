@@ -378,23 +378,6 @@ bash scripts/run_eval.sh \
 
 For MyBench cpCER evaluation, we provide `metrics/cpcer/references.txt` containing the 27 multi-speaker reference transcripts. See [cpCER Metric](#cpcer-metric) for details.
 
-### Converting from other formats
-
-A helper script `scripts/convert_prompts.py` is available for converting other prompt formats into the nested `prompt_meta_json` format. This is not needed if you are using `verse_bench_prompts.json` directly.
-
-```bash
-# From generation_state.json (used by some inference pipelines)
-python scripts/convert_prompts.py \
-    --generation_state /path/to/videos/generation_state.json \
-    --output /path/to/videos/prompts.json
-
-# From a flat prompts JSON (one prompt per line or simple dict)
-python scripts/convert_prompts.py \
-    --flat_prompts /path/to/prompts.json \
-    --video_dir /path/to/videos \
-    --output /path/to/videos/prompts.json
-```
-
 ## Running Individual Metrics
 
 Each metric can be run standalone on a flat directory of videos (without the step/category/ layout). Use `--input_dir_direct` for standalone mode; the `-i` / `--exp_root` flag is for pipeline mode only (used by `run_eval.sh`).
