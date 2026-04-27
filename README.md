@@ -273,7 +273,7 @@ Weights auto-downloaded on first use (by model code, requires network):
 
 Weights already included (committed to repo):
 - **DNSMOS ONNX** models → `metrics/dnsmos/DNSMOS/` (4 ONNX files, ~4MB total)
-- **Roberta-base tokenizer + config + weights** → `models/roberta-base/` (478MB; if missing after clone, download `pytorch_model.bin` from [HuggingFace roberta-base](https://huggingface.co/FacebookAI/roberta-base))
+- **Roberta-base tokenizer + config** → `models/roberta-base/` (~5MB; `pytorch_model.bin` excluded via `.gitignore`, will be auto-downloaded from HuggingFace on first use)
 
 ### 3. Run Evaluation
 
