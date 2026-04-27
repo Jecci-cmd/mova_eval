@@ -587,7 +587,7 @@ if __name__ == "__main__":
             
             print(f"📁 Processing category: {category} ({len(video_files)} videos)")
 
-            meta_id_to_video = {vf.split("_")[0]: os.path.join(category_path, vf) for vf in video_files}
+            meta_id_to_video = {vf.split("_video_")[0]: os.path.join(category_path, vf) for vf in video_files}
 
             videos, prompts, video_names = [], [], []
             for meta_id, prompt_text in prompt_categories.get(category, []):
