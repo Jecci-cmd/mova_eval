@@ -447,18 +447,18 @@ if [ "$RUN_CPCER" -eq 1 ]; then
         FAILED_METRICS="$FAILED_METRICS cpCER(no_references_txt)"
     else
         # Resolve video directory: explicit --video_dir_cpcer takes precedence,
-        # otherwise look for multi-speaker subdir under the step directory
+        # otherwise search for multi-speaker subdir
         _cpcer_video_dir="${VIDEO_DIR_CPCER:-}"
         if [ -z "$_cpcer_video_dir" ]; then
-            # Walk step dirs to find multi-speaker category (mirrors how other metrics find categories)
             _base="${INPUT_DIR:-$CHECKPOINT_DIR/$VIDEO_SAVE_PATH_SUBDIR_NAME}"
-            for _step_dir in "$_base"/step_*/; do
-                if [ -d "$_step_dir/multi-speaker" ]; then
-                    _cpcer_video_dir="$_step_dir/multi-speaker"
+            # Try subdirectories first (e.g., input_dir/checkpoint_name/multi-speaker)
+            for _subdir in "$_base"/*/; do
+                if [ -d "$_subdir/multi-speaker" ]; then
+                    _cpcer_video_dir="$_subdir/multi-speaker"
                     break
                 fi
             done
-            # Fallback: direct multi-speaker under base dir (non-step layout)
+            # Fallback: direct multi-speaker under base dir
             if [ -z "$_cpcer_video_dir" ] && [ -d "$_base/multi-speaker" ]; then
                 _cpcer_video_dir="$_base/multi-speaker"
             fi
