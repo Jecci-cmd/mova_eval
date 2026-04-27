@@ -10,6 +10,7 @@
 #   4. VideoReward (VQ, MQ, TA, Overall)
 #   5. Audio IS + CLAP Score
 #   6. Lip Sync (LSE-D, LSE-C)
+#   7. cpCER (multi-speaker conversational accuracy)
 #
 # Usage:
 #   bash run_eval.sh \
@@ -49,6 +50,7 @@ PYTHON_AUDIO_QUALITY="${PYTHON_AUDIO_QUALITY:-python}"
 PYTHON_DNSMOS="${PYTHON_DNSMOS:-python}"
 PYTHON_AUDIO_AMPLITUDE="${PYTHON_AUDIO_AMPLITUDE:-$PYTHON_DNSMOS}"
 PYTHON_LIP_QUALITY="${PYTHON_LIP_QUALITY:-$PYTHON_AV_QUALITY}"
+PYTHON_CPCER="${PYTHON_CPCER:-python}"
 
 # ----- Script paths -----
 SCRIPT_VIDEO_REWARD="$REPO_ROOT/metrics/video_reward/eval_video_reward.py"
@@ -57,6 +59,7 @@ SCRIPT_AUDIO_QUALITY="$REPO_ROOT/metrics/audio_is_clap/eval_audio_is_clap.py"
 SCRIPT_LIP_QUALITY="$REPO_ROOT/models/wav2lip/evaluation/syncnet_python/eval_lip_sync.py"
 SCRIPT_DNSMOS="$REPO_ROOT/metrics/dnsmos/eval_dnsmos.py"
 SCRIPT_AUDIO_AMPLITUDE="$REPO_ROOT/metrics/audio_amplitude/eval_audio_amplitude.py"
+SCRIPT_CPCER="$REPO_ROOT/metrics/cpcer/eval_cpcer.py"
 
 # ----- Required parameters -----
 CHECKPOINT_DIR="${CHECKPOINT_DIR:-}"
@@ -69,6 +72,9 @@ INPUT_DIR="${INPUT_DIR:-}"
 EVAL_TYPE="${EVAL_TYPE:-eval}"
 RESUME="${RESUME:-}"
 VIDEO_REWARD_FPS="${VIDEO_REWARD_FPS:-2}"
+REFERENCES_TXT="${REFERENCES_TXT:-}"
+VIDEO_DIR_CPCER="${VIDEO_DIR_CPCER:-}"
+ASR_API_KEY="${ASR_API_KEY:-}"
 
 # ----- Parse command-line arguments -----
 while [ $# -gt 0 ]; do
@@ -83,6 +89,12 @@ while [ $# -gt 0 ]; do
     --video_second)       VIDEO_SECOND="$2"; shift 2 ;;
     --input_dir=*)        INPUT_DIR="${1#*=}"; shift ;;
     --input_dir)          INPUT_DIR="$2"; shift 2 ;;
+    --references_txt=*)  REFERENCES_TXT="${1#*=}"; shift ;;
+    --references_txt)    REFERENCES_TXT="$2"; shift 2 ;;
+    --video_dir_cpcer=*) VIDEO_DIR_CPCER="${1#*=}"; shift ;;
+    --video_dir_cpcer)   VIDEO_DIR_CPCER="$2"; shift 2 ;;
+    --asr_api_key=*)     ASR_API_KEY="${1#*=}"; shift ;;
+    --asr_api_key)       ASR_API_KEY="$2"; shift 2 ;;
     --eval_type=*)        EVAL_TYPE="${1#*=}"; shift ;;
     --eval_type)          EVAL_TYPE="$2"; shift 2 ;;
     --resume)             RESUME=1; shift ;;
@@ -100,7 +112,9 @@ while [ $# -gt 0 ]; do
       echo "  --checkpoint_dir + --video_save_path_subdir_name   Combined = eval video dir"
       echo ""
       echo "Optional:"
-      echo "  --eval_type <type>                     eval / without_lip / lip_only / amp_only / video_only"
+      echo "  --eval_type <type>                     eval / without_lip / lip_only / amp_only / video_only / cpcer_only"
+      echo "  --references_txt <path>                Path to references.txt for cpCER (one reference per line)"
+      echo "  --video_dir_cpcer <path>               Path to multi-speaker video directory for cpCER (default: input_dir/multi-speaker)"
       echo "  --video_reward_fps <fps>               FPS for VideoReward sampling (default: 2)"
       echo "  --resume                               Skip already-completed metrics"
       echo "  --offline                              Force offline mode"
@@ -160,13 +174,14 @@ RUN_AV_QUALITY=0
 RUN_REWARD=0
 RUN_AUDIO_IS_CLAP=0
 RUN_LIP=0
+RUN_CPCER=0
 
 case "$EVAL_TYPE" in
     eval)
-        RUN_AMPLITUDE=1; RUN_DNSMOS=1; RUN_AV_QUALITY=1; RUN_REWARD=1; RUN_AUDIO_IS_CLAP=1; RUN_LIP=1
+        RUN_AMPLITUDE=1; RUN_DNSMOS=1; RUN_AV_QUALITY=1; RUN_REWARD=1; RUN_AUDIO_IS_CLAP=1; RUN_LIP=1; RUN_CPCER=1
         ;;
     without_lip)
-        RUN_AMPLITUDE=1; RUN_DNSMOS=1; RUN_AV_QUALITY=1; RUN_REWARD=1; RUN_AUDIO_IS_CLAP=1
+        RUN_AMPLITUDE=1; RUN_DNSMOS=1; RUN_AV_QUALITY=1; RUN_REWARD=1; RUN_AUDIO_IS_CLAP=1; RUN_CPCER=1
         ;;
     lip_only)
         RUN_LIP=1
@@ -176,6 +191,9 @@ case "$EVAL_TYPE" in
         ;;
     video_only)
         RUN_REWARD=1
+        ;;
+    cpcer_only)
+        RUN_CPCER=1
         ;;
     *)
         echo "Error: Invalid EVAL_TYPE: $EVAL_TYPE" >&2
@@ -409,7 +427,52 @@ if [ "$RUN_LIP" -eq 1 ]; then
     fi
 fi
 
-# ===== Summary =====
+# ===== 7. cpCER (multi-speaker conversational accuracy) =====
+if [ "$RUN_CPCER" -eq 1 ]; then
+    if [ -n "$RESUME" ]; then
+        _done="$EXP_ROOT/$VIDEO_SAVE_PATH_SUBDIR_NAME/eval_cpcer_scores_means.json"
+        if [ -f "$_done" ]; then
+            echo "[RESUME] cpCER already done, skipping."
+            RUN_CPCER=0
+        fi
+    fi
+fi
+
+if [ "$RUN_CPCER" -eq 1 ]; then
+    if [ ! -f "$SCRIPT_CPCER" ]; then
+        echo "[SKIP] cpCER script not found: $SCRIPT_CPCER"
+        FAILED_METRICS="$FAILED_METRICS cpCER(script_missing)"
+    elif [ -z "$REFERENCES_TXT" ]; then
+        echo "[SKIP] cpCER: --references_txt is required"
+        FAILED_METRICS="$FAILED_METRICS cpCER(no_references_txt)"
+    else
+        # Resolve video directory: explicit --video_dir_cpcer takes precedence,
+        # otherwise look for multi-speaker subdir under input_dir
+        _cpcer_video_dir="${VIDEO_DIR_CPCER:-}"
+        if [ -z "$_cpcer_video_dir" ]; then
+            _cpcer_video_dir="${INPUT_DIR:-$CHECKPOINT_DIR/$VIDEO_SAVE_PATH_SUBDIR_NAME}/multi-speaker"
+        fi
+
+        if [ ! -d "$_cpcer_video_dir" ]; then
+            echo "[SKIP] cpCER: video directory not found: $_cpcer_video_dir"
+            FAILED_METRICS="$FAILED_METRICS cpCER(video_dir_missing)"
+        else
+            echo ""
+            echo "======== Running: cpCER (multi-speaker conversational accuracy) ========"
+            _cpcer_cmd="$PYTHON_CPCER $SCRIPT_CPCER --video_dir $_cpcer_video_dir --references_txt $REFERENCES_TXT"
+            if [ -n "$ASR_API_KEY" ]; then
+                _cpcer_cmd="$_cpcer_cmd --asr_api_key $ASR_API_KEY"
+            fi
+            if eval $_cpcer_cmd; then
+                echo "  [OK] cpCER"
+            else
+                echo "  [FAILED] cpCER"
+                FAILED_METRICS="$FAILED_METRICS cpCER"
+            fi
+            python -c "import torch; torch.cuda.empty_cache()" 2>/dev/null || true
+        fi
+    fi
+fi
 echo ""
 echo "========================================"
 echo "Evaluation Complete"

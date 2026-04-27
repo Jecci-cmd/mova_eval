@@ -24,6 +24,7 @@ ENV_VISUAL="mova_eval_visual"
 ENV_AV="mova_eval_av"
 ENV_AUDIO="mova_eval_audio"
 ENV_DNSMOS="mova_eval_dnsmos"
+ENV_CPCER="mova_eval_cpcer"
 
 # Auto-detect python path for each environment
 find_python() {
@@ -49,6 +50,9 @@ fi
 if [ -z "$PYTHON_DNSMOS" ]; then
     PYTHON_DNSMOS=$(find_python "$ENV_DNSMOS")
 fi
+if [ -z "$PYTHON_CPCER" ]; then
+    PYTHON_CPCER=$(find_python "$ENV_CPCER")
+fi
 
 # Derived: Amplitude uses DNSMOS env, Lip uses AV env
 if [ -z "$PYTHON_AUDIO_AMPLITUDE" ]; then
@@ -59,7 +63,7 @@ if [ -z "$PYTHON_LIP_QUALITY" ]; then
 fi
 
 export PYTHON_VIDEO_REWARD PYTHON_AV_QUALITY PYTHON_AUDIO_QUALITY
-export PYTHON_DNSMOS PYTHON_AUDIO_AMPLITUDE PYTHON_LIP_QUALITY
+export PYTHON_DNSMOS PYTHON_AUDIO_AMPLITUDE PYTHON_LIP_QUALITY PYTHON_CPCER
 
 # Verify
 echo "MOVA Eval Environment:"
@@ -67,3 +71,4 @@ echo "  VideoReward:   ${PYTHON_VIDEO_REWARD:-NOT FOUND}"
 echo "  AV + Lip:      ${PYTHON_AV_QUALITY:-NOT FOUND}"
 echo "  Audio IS+CLAP: ${PYTHON_AUDIO_QUALITY:-NOT FOUND}"
 echo "  DNSMOS + Amp:  ${PYTHON_DNSMOS:-NOT FOUND}"
+echo "  cpCER:         ${PYTHON_CPCER:-NOT FOUND}"

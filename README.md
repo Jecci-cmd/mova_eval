@@ -19,7 +19,7 @@
 
 # MOVA Eval
 
-Evaluation toolkit for **MOVA** (**MO**SS **V**ideo and **A**udio), providing a comprehensive suite of metrics for assessing synchronized audio-visual video generation quality.
+Evaluation toolkit for [**MOVA**](https://github.com/OpenMOSS/MOVA) (**MO**SS **V**ideo and **A**udio), providing a comprehensive suite of metrics for assessing synchronized audio-visual video generation quality.
 
 ## 🎬 Demo
 
@@ -55,12 +55,15 @@ View more demos on our [website](https://mosi.cn/models/mova).
 | 8 | **CLAP Score** | `metrics/audio_is_clap/eval_audio_is_clap.py` | Audio-text alignment (cosine similarity) | Higher |
 | 9 | **LSE-D** | `models/wav2lip/evaluation/syncnet_python/eval_lip_sync.py` | Lip sync error distance (SyncNet) | Lower |
 | 10 | **LSE-C** | `models/wav2lip/evaluation/syncnet_python/eval_lip_sync.py` | Lip sync error confidence (SyncNet) | Higher |
+| 11 | **cpCER** | `metrics/cpcer/eval_cpcer.py` | Multi-speaker conversational accuracy (MOSS Transcribe Diarize + Hungarian-matched CER) | Lower |
 
 ## Reproducibility Verification
 
-We evaluate **MOVA-360p** (s_B=1.0, step 105000) on the [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) benchmark and compare this toolkit's scores against the MOVA technical report ([arXiv:2602.08794](https://arxiv.org/abs/2602.08794), Table 4).
+We evaluate **MOVA-360p** (s_B=1.0, step 105000) on the [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) benchmark and [MyBench](#mybench) (our constructed benchmark) and compare this toolkit's scores against the MOVA technical report ([arXiv:2602.08794](https://arxiv.org/abs/2602.08794), Table 4).
 
 To reproduce these results, ensure your input directory contains only the `step_105000` subdirectory (i.e., organize your videos so that `--input_dir` points to a directory with a single `step_105000/` subfolder containing category directories).
+
+### Verse-Bench
 
 | Metric | Direction | Paper Score | mova_eval Score | Relative Error | Evaluated On |
 |--------|-----------|-------------|-----------------|---------------|-------------|
@@ -71,13 +74,23 @@ To reproduce these results, ensure your input directory contains only the `step_
 | LSE-D | ↓ | 8.098 | 8.201 | +1.3% | set3 (speech) |
 | LSE-C | ↑ | 6.278 | 5.594 | -10.9% | set3 (speech) |
 
+### MyBench
+
+| Metric | Direction | Paper Score | mova_eval Score | Relative Error | Evaluated On |
+|--------|-----------|-------------|-----------------|---------------|-------------|
+| cpCER | ↓ | 0.177 | 0.200 | +13.2% | MyBench (multi-speaker) |
+
 **Notes:**
 - Verse-Bench consists of set1 (205 videos), set2 (295 videos), and set3 (100 videos), totaling 600 items. When running with a Verse-Bench-only prompt JSON (containing only set1/set2/set3 categories), the `all` key in the output JSON equals the mean of per-category means for these three categories.
 - IS, DeSync, and IB-Score are aggregated as the mean of per-category means across set1, set2, and set3.
 - DNSMOS (a speech quality metric) is evaluated on set3 only, which contains exclusively speech videos.
 - LSE-D and LSE-C (lip sync metrics) are evaluated on set3 only, on the subset where face detection succeeds. Due to minor differences in video decoding across environments, the set of videos with detected faces may vary slightly across runs, causing LSE-C to fluctuate more than other metrics.
 - Small differences between mova_eval and paper scores (<2% relative error for 5 of 6 metrics) are expected due to minor variations in model checkpoints and inference configurations.
-- cpCER (0.177) is reported in the paper but not currently included in this toolkit (it requires a dedicated ASR pipeline).
+- cpCER (0.177) is reported in the paper (Table 4), evaluated on the multi-speaker subset of MyBench. Among the 132 MyBench items, only 27 belong to the `multi-speaker` category and contain multi-speaker conversational dialogues with ground-truth reference transcripts — cpCER can only be computed on these 27 videos, as the other categories (movie, shot-effect, anime, sports, games, others) do not necessarily feature multi-speaker conversations. See [cpCER Metric](#cpcer-metric) for setup instructions.
+
+### MyBench
+
+**MyBench** is our constructed evaluation benchmark with **132 samples** across **7 categories**: multi-speaker (27), movie (12), shot-effect (30), anime (20), sports (20), games (20), and others (3). It is designed to evaluate joint video–audio generation in realistic and challenging scenarios, complementing Verse-Bench with diverse video generation categories including multi-speaker interaction, movie-style narratives, sports competitions, game livestreams, camera motion sequences, and anime-style content. MyBench is also used in [MOVA Arena](https://mosi.cn/models/mova) comparisons. The multi-speaker reference transcripts for cpCER evaluation are provided at `metrics/cpcer/references.txt`.
 
 ## Directory Structure
 
@@ -93,13 +106,19 @@ mova_eval/
 │   ├── requirements_visual.txt  # VideoReward dependencies
 │   ├── requirements_av.txt      # AV Quality + Lip Sync dependencies
 │   ├── requirements_audio.txt   # Audio IS + CLAP dependencies
-│   └── requirements_dnsmos.txt  # DNSMOS + Audio Amplitude dependencies
+│   ├── requirements_dnsmos.txt  # DNSMOS + Audio Amplitude dependencies
+│   └── requirements_cpcer.txt   # cpCER dependencies
 ├── metrics/
 │   ├── video_reward/            # VideoReward (VQ/MQ/TA/Video Reward Overall)
 │   ├── av_quality/              # DeSync, IB-Score, AV-Align
 │   ├── audio_is_clap/           # IS + CLAP Score
 │   ├── dnsmos/                  # DNSMOS P808 MOS
-│   └── audio_amplitude/         # RMS Amplitude + LUFS Loudness
+│   ├── audio_amplitude/         # RMS Amplitude + LUFS Loudness
+│   └── cpcer/                   # cpCER (multi-speaker conversational accuracy)
+│       ├── eval_cpcer.py        #   Main evaluation script
+│       ├── references.txt       #   27 multi-speaker reference transcripts
+│       ├── speaker_metrics.py   #   cpCER computation (Hungarian matching + CER)
+│       └── speaker_timestamp_utils.py
 ├── models/
 │   ├── wav2lip/                 # Wav2Lip + SyncNet (lip sync eval)
 │   ├── pytorchvideo/            # PyTorchVideo (video backbone)
@@ -128,7 +147,7 @@ This avoids dependency conflicts between metric groups. We provide requirements 
 git clone https://github.com/Jecci-cmd/mova_eval.git
 cd mova_eval
 
-# Create 4 conda environments (one per metric group)
+# Create 5 conda environments (one per metric group)
 bash scripts/setup_envs.sh
 
 # Activate environment paths (must run before evaluation)
@@ -142,6 +161,7 @@ This creates:
 | `mova_eval_av` | AV Quality + Lip Sync | `envs/requirements_av.txt` |
 | `mova_eval_audio` | Audio IS + CLAP | `envs/requirements_audio.txt` |
 | `mova_eval_dnsmos` | DNSMOS + Audio Amplitude | `envs/requirements_dnsmos.txt` |
+| `mova_eval_cpcer` | cpCER | `envs/requirements_cpcer.txt` |
 
 #### Option B: Single environment
 
@@ -154,6 +174,7 @@ pip install -r envs/requirements_visual.txt
 pip install -r envs/requirements_av.txt
 pip install -r envs/requirements_audio.txt
 pip install -r envs/requirements_dnsmos.txt
+pip install -r envs/requirements_cpcer.txt
 
 # Install vendored model packages
 pip install -e ./models/imagebind --no-deps
@@ -174,6 +195,7 @@ export PYTHON_AUDIO_QUALITY=/path/to/eval-audio/bin/python
 export PYTHON_DNSMOS=/path/to/eval-dnsmos/bin/python
 export PYTHON_AUDIO_AMPLITUDE="$PYTHON_DNSMOS"   # same as DNSMOS
 export PYTHON_LIP_QUALITY="$PYTHON_AV_QUALITY"    # same as AV Quality
+export PYTHON_CPCER=/path/to/eval-cpcer/bin/python
 ```
 
 ### 2. Download Pretrained Weights
@@ -252,11 +274,12 @@ bash scripts/run_eval.sh \
 
 | `--eval_type` | Metrics Run |
 |----------------|-------------|
-| `eval` (default) | All 6 metric groups |
+| `eval` (default) | All 7 metric groups |
 | `without_lip` | All except Lip Sync |
 | `lip_only` | Lip Sync only |
 | `amp_only` | Audio Amplitude + DNSMOS only |
 | `video_only` | VideoReward only |
+| `cpcer_only` | cpCER only |
 
 ### Offline Mode
 
@@ -303,6 +326,8 @@ A JSON file mapping video categories and item IDs to text prompts:
 }
 ```
 
+Only `prompt` is required by the evaluation pipeline: it is extracted by `convert_prompts.py` into a flat `prompts.json` for metrics like VideoReward, CLAP, and IS. The `speech_prompt` field stores multi-speaker reference transcripts used during video generation, and the corresponding evaluation is done via cpCER with a separate `references.txt` file (see [cpCER Metric](#cpcer-metric)). The `video_prompt` and `audio_prompt` fields are for video generation pipelines that accept separate prompts for video and audio (e.g., MOVA's UniVerse multi-prompt generation), and are not consumed by any evaluation metric.
+
 For [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) evaluation, we provide `verse_bench_prompts.json` in the repo root. It contains all 600 items (set1, set2, set3) with video/audio/speech prompts ready to use:
 
 ```bash
@@ -311,6 +336,8 @@ bash scripts/run_eval.sh \
     --prompt_meta_json verse_bench_prompts.json \
     --video_second 8
 ```
+
+For MyBench cpCER evaluation, we provide `metrics/cpcer/references.txt` containing the 27 multi-speaker reference transcripts. See [cpCER Metric](#cpcer-metric) for details.
 
 ### prompts.json (auto-generated)
 
@@ -377,6 +404,12 @@ python metrics/audio_amplitude/eval_audio_amplitude.py \
 # Lip Sync (no prompts needed)
 python models/wav2lip/evaluation/syncnet_python/eval_lip_sync.py \
     --input_dir_direct /path/to/videos
+
+# cpCER (requires references and ASR API access)
+python metrics/cpcer/eval_cpcer.py \
+    --video_dir /path/to/multi-speaker/videos \
+    --references_txt /path/to/references.txt
+```
 ```
 
 ## Output Format
@@ -414,9 +447,13 @@ Example output for a step/category directory:
 | `PYTHON_DNSMOS` | Python path for DNSMOS | `python` |
 | `PYTHON_AUDIO_AMPLITUDE` | Python path for Amplitude | `python` |
 | `PYTHON_LIP_QUALITY` | Python path for Lip Sync | `python` |
+| `PYTHON_CPCER` | Python path for cpCER | `python` |
 | `MOVA_EVAL_OFFLINE` | Force offline mode (no HF downloads) | `0` |
 | `QWEN2VL_LOCAL_PATH` | Local path to Qwen2-VL-2B-Instruct | Auto-detect |
 | `TORCH_HOME` | Root dir for torch model caches (ImageBind, etc.) | Auto-detect |
+| `CPCER_ASR_API_URL` | ASR API URL for cpCER | `https://studio.mosi.cn/api/v1/audio/transcriptions` |
+| `CPCER_ASR_API_KEY` | ASR API key for MOSS Transcribe Diarize | (required, get from https://studio.mosi.cn) |
+| `CPCER_ASR_MODEL` | ASR model name for cpCER | `moss-transcribe-diarize` |
 
 `TORCH_HOME` controls where ImageBind weights are looked up (`$TORCH_HOME/checkpoints/imagebind_huge.pth`). The pipeline automatically searches common paths; set this variable if your weights are in a custom location.
 
@@ -425,6 +462,98 @@ HuggingFace models (e.g., Qwen2-VL-2B-Instruct used by VideoReward) are cached i
 > **Note on optional dependencies:**
 > - **`descript-audiotools`**: Provides more accurate LUFS loudness measurement for Audio Amplitude. If not installed, `pyloudnorm` is used as a fallback. Install with `pip install descript-audiotools`.
 > - **`scenedetect`**: Used by Lip Sync for scene boundary detection. The current code uses the scenedetect 0.6+ API. If you encounter import errors, ensure `scenedetect>=0.6.0,<1.0.0`.
+
+## cpCER Metric
+
+**cpCER** (Concatenated Permutation Character Error Rate) evaluates multi-speaker conversational accuracy. It measures both the correctness of the conversational content and the correctness of speaker assignments.
+
+### How it works
+
+1. Extract audio from each video and send to MOSS Transcribe Diarize for transcription with speaker tags (`[S01]`, `[S02]`, etc.)
+2. Compare the ASR prediction against a human-annotated reference transcript
+3. Use the Hungarian algorithm to find the optimal speaker assignment between prediction and reference
+4. Compute character-level CER on the concatenated, optimally-aligned speaker texts
+
+Lower cpCER indicates more accurate conversation content and better speaker identification.
+
+> MyBench contains 132 items across 7 categories, but only the `multi-speaker` category (27 items) features multi-speaker conversational dialogues with ground-truth reference transcripts. The other categories (movie, shot-effect, anime, sports, games, others) may contain speech but are not structured as multi-speaker conversations, so cpCER is only applicable to these 27 videos.
+
+### Prerequisites
+
+- An API key for **MOSS Transcribe Diarize** (available at [studio.mosi.cn](https://studio.mosi.cn)). The model performs speaker-attributed transcription with automatic diarization. Configure via environment variables or command-line arguments:
+  - `CPCER_ASR_API_KEY` / `--asr_api_key` — API key (required)
+  - `CPCER_ASR_API_URL` / `--asr_api_url` — API endpoint URL (default: `https://studio.mosi.cn/api/v1/audio/transcriptions`)
+  - `CPCER_ASR_MODEL` / `--asr_model` — Model name (default: `moss-transcribe-diarize`)
+
+#### Getting the MOSS Transcribe Diarize API Key
+
+1. **Register an account**: Go to [https://studio.mosi.cn](https://studio.mosi.cn) and sign up (supports phone number or WeChat login).
+2. **Create an API key**: After logging in, navigate to **API Keys** (or go directly to [https://studio.mosi.cn/apikeys](https://studio.mosi.cn/apikeys)), then click **Create API Key**. Copy and save the generated key — it will only be shown once.
+3. **Configure the key**: Pass the key to the evaluation script using one of the following methods:
+
+   ```bash
+   # Option 1: Environment variable
+   export CPCER_ASR_API_KEY="sk-your-api-key-here"
+
+   # Option 2: Command-line argument
+   python metrics/cpcer/eval_cpcer.py \
+       --video_dir /path/to/multi-speaker/videos \
+       --references_txt metrics/cpcer/references.txt \
+       --asr_api_key "sk-your-api-key-here"
+   ```
+
+> **Note**: MOSS Transcribe Diarize is a paid API. New accounts typically receive a small amount of free quota. Check your balance at [https://studio.mosi.cn](https://studio.mosi.cn).
+
+- Reference transcripts for the multi-speaker videos. We provide `metrics/cpcer/references.txt` containing 27 human-annotated multi-speaker reference transcripts for MyBench evaluation. Each line corresponds to one video (sorted by numeric prefix in filename):
+
+```
+[S01] That man looks like he's forty years old. [S02] It's fine. We still have a spare room.
+[S01] I can't shake the feeling that this isn't over yet. [S02] As long as we're still standing together, we can get through anything.
+...
+```
+
+### Running cpCER
+
+```bash
+# Standalone
+python metrics/cpcer/eval_cpcer.py \
+    --video_dir /path/to/multi-speaker/videos \
+    --references_txt metrics/cpcer/references.txt \
+    --asr_api_key YOUR_API_KEY
+
+# Via run_eval.sh (cpCER only)
+bash scripts/run_eval.sh \
+    --input_dir /path/to/experiment/eval_video_8s \
+    --prompt_meta_json verse_bench_prompts.json \
+    --video_second 8 \
+    --eval_type cpcer_only \
+    --references_txt metrics/cpcer/references.txt
+
+# With custom ASR configuration
+python metrics/cpcer/eval_cpcer.py \
+    --video_dir /path/to/multi-speaker/videos \
+    --references_txt metrics/cpcer/references.txt \
+    --asr_api_key YOUR_API_KEY \
+    --asr_api_url https://studio.mosi.cn/api/v1/audio/transcriptions \
+    --asr_model moss-transcribe-diarize
+```
+
+The `--video_dir` argument should point to a directory containing multi-speaker `.mp4` files named with a numeric prefix (e.g., `001_xxx.mp4`, `002_xxx.mp4`). Videos are sorted by this prefix to align with the references.
+
+When using `run_eval.sh`, the default video directory is `$INPUT_DIR/multi-speaker`. Override with `--video_dir_cpcer`.
+
+### Output
+
+For each video, the script prints:
+- The ASR prediction and reference transcript
+- Per-sample cpCER score
+
+At the end, it prints the overall cpCER across all samples:
+```
+==============================
+Final cpCER (ALL): 17.6500%
+==============================
+```
 
 ## Third-Party Components
 
@@ -479,15 +608,15 @@ This toolkit builds on the following papers. If you use specific metrics, please
 }
 
 @inproceedings{iashin2024synchformer,
-  title     = {Taming Visually Guided Sound Generation},
-  author    = {Vladimir Iashin and Esa Rahtu},
-  booktitle = {BMVC},
+  title     = {Synchformer: Efficient Synchronization from Sparse Cues},
+  author    = {Vladimir Iashin and Weidi Xie and Esa Rahtu and Andrew Zisserman},
+  booktitle = {ICASSP},
   year      = {2024}
 }
 
 @article{wu2023clap,
   title   = {Large-Scale Contrastive Language-Audio Pretraining with Feature Fusion and Keyword-to-Caption Augmentation},
-  author  = {Yusong Wu and Ke Chen and Tianyu Zhang and Yuchen Hui and Taylor Berg-Kirkpatrick and Shlomo Dubnov},
+  author  = {Yusong Wu and Ke Chen and Tianyu Zhang and Yuchen Hui and Marianna Nezhurina and Taylor Berg-Kirkpatrick and Shlomo Dubnov},
   journal = {IEEE/ACM Transactions on Audio, Speech, and Language Processing},
   year    = {2023},
   volume  = {31},
@@ -502,24 +631,31 @@ This toolkit builds on the following papers. If you use specific metrics, please
 }
 
 @inproceedings{wu2023dover,
-  title     = {Exploring Video Quality Assessment on User Generated Contents},
-  author    = {Teo and Timothy Wu and Hao Ning and Zhihao Jia and Shuweis},
-  booktitle = {ACM MM},
+  title     = {Exploring Video Quality Assessment on User Generated Contents from Aesthetic and Technical Perspectives},
+  author    = {Haoning Wu and Erli Zhang and Liang Liao and Chaofeng Chen and Jingwen Hou and Annan Wang and Wenxiu Sun and Qiong Yan and Weisi Lin},
+  booktitle = {ICCV},
   year      = {2023}
 }
 
 @inproceedings{reddy2022dnsmos,
   title     = {DNSMOS: A Non-Intrusive Perceptual Objective Speech Quality Metric to Evaluate Noise Suppressors},
   author    = {Chandan K. A. Reddy and Vishak Gopal and Ross Cutler},
-  booktitle = {ICASSP},
+  booktitle = {IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP)},
   year      = {2022}
 }
 
-@article{liu2024videoreward,
-  title   = {VideoReward: Better Video Generation through Human Preference Alignment with AI Feedback},
-  author  = {Tianyi Liu and Yuliang Cai and Zhihao Jia},
-  journal = {arXiv preprint arXiv:2412.14414},
-  year    = {2024}
+@article{liu2025videoreward,
+  title   = {Improving Video Generation with Human Feedback},
+  author  = {Jie Liu and Gongye Liu and Jiajun Liang and Ziyang Yuan and Xiaokun Liu and Mingwu Zheng and Xiele Wu and Qiulin Wang and Menghan Xia and Xintao Wang and Xiaohong Liu and Fei Yang and Pengfei Wan and Di Zhang and Kun Gai and Yujiu Yang and Wanli Ouyang},
+  journal = {arXiv preprint arXiv:2501.13918},
+  year    = {2025}
+}
+
+@article{mosstranscribe2025,
+  title   = {MOSS Transcribe Diarize Technical Report},
+  author  = {Donghua Yu and Zhengyuan Lin and Chen Yang and Yiyang Zhang and Hanfu Chen and Jingqi Chen and Ke Chen and Liwei Fan and Yi Jiang and Jie Zhu and Muchen Li and Wenxuan Wang and Yang Wang and Zhe Xu and Yitian Gong and Yuqian Zhang and Wenbo Zhang and Songlin Wang and Zhiyu Wu and Zhaoye Fei and Qinyuan Cheng and Shimin Li and Xipeng Qiu},
+  journal = {arXiv preprint arXiv:2601.01554},
+  year    = {2025}
 }
 ```
 
