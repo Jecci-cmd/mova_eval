@@ -110,13 +110,32 @@ mova_eval/
 │   └── requirements_cpcer.txt   # cpCER dependencies
 ├── metrics/
 │   ├── video_reward/            # VideoReward (VQ/MQ/TA/Video Reward Overall)
+│   │   ├── eval_video_reward.py
+│   │   ├── data.py
+│   │   ├── prompt_template.py
+│   │   ├── utils.py
+│   │   ├── vision_process.py
+│   │   ├── train_reward.py
+│   │   └── checkpoints/         #   VideoReward weights (downloaded)
 │   ├── av_quality/              # DeSync, IB-Score, AV-Align
-│   │   └── av_bench/            #   AV alignment sub-module
+│   │   ├── eval_av_quality.py
+│   │   ├── av_align_score.py
+│   │   ├── extract_video.py
+│   │   ├── av_bench/            #   AV alignment sub-module
+│   │   ├── pann_home/           #   PANNs Cnn14 checkpoint (16kHz)
+│   │   └── weights/             #   Synchformer weights (downloaded)
 │   ├── audio_is_clap/           # IS + CLAP Score
+│   │   ├── eval_audio_is_clap.py
+│   │   ├── IS.py
+│   │   ├── data_fix.py
+│   │   ├── pann_home/           #   PANNs Cnn14 checkpoint (32kHz)
+│   │   └── clap_ckpt/           #   LAION-CLAP weights (downloaded)
 │   ├── dnsmos/                  # DNSMOS P808 MOS
-│   │   ├── DNSMOS/              #   ONNX models
-│   │   └── pDNSMOS/             #   P.835 variant
+│   │   ├── eval_dnsmos.py
+│   │   ├── DNSMOS/              #   ONNX models (4 files)
+│   │   └── pDNSMOS/             #   P.835 variant ONNX
 │   ├── audio_amplitude/         # RMS Amplitude + LUFS Loudness
+│   │   └── eval_audio_amplitude.py
 │   └── cpcer/                   # cpCER (multi-speaker conversational accuracy)
 │       ├── eval_cpcer.py        #   Main evaluation script
 │       ├── references.txt       #   27 multi-speaker reference transcripts
@@ -124,12 +143,26 @@ mova_eval/
 │       └── speaker_timestamp_utils.py
 ├── models/
 │   ├── wav2lip/                 # Wav2Lip + SyncNet (lip sync eval)
-│   │   ├── evaluation/          #   SyncNet + face detection
-│   │   └── models/              #   Wav2Lip model definitions
+│   │   ├── evaluation/
+│   │   │   └── syncnet_python/
+│   │   │       ├── eval_lip_sync.py
+│   │   │       ├── SyncNetInstance.py
+│   │   │       ├── SyncNetModel.py
+│   │   │       ├── SyncNetInstance_calc_scores.py
+│   │   │       ├── detectors/s3fd/    #   SFD face detector
+│   │   │       └── data/              #   syncnet_v2.model (downloaded)
+│   │   ├── models/              #   Wav2Lip model definitions
+│   │   ├── audio.py
+│   │   └── hparams.py
 │   ├── pytorchvideo/            # PyTorchVideo (video backbone)
 │   ├── clap/                    # LAION-CLAP (audio-text embedding)
+│   │   └── src/laion_clap/
 │   ├── imagebind/               # ImageBind (multi-modal embedding)
+│   │   └── imagebind/
 │   ├── dover/                   # DOVER (video quality assessment)
+│   │   ├── dover/               #   Core model code
+│   │   ├── models/              #   Model definitions
+│   │   └── pretrained_weights/  #   DOVER.pth (downloaded)
 │   ├── Qwen2-VL-2B-Instruct/   # Qwen2-VL (base model for VideoReward)
 │   └── roberta-base/            # Roberta tokenizer/config (for CLAP)
 ├── assets/                      # Logo and images
