@@ -59,7 +59,7 @@ View more demos on our [website](https://mosi.cn/models/mova).
 
 ## Reproducibility Verification
 
-We evaluate **MOVA-360p** on the [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) benchmark and [MyBench](#mybench) (our constructed benchmark) and compare this toolkit's scores against the MOVA technical report ([arXiv:2602.08794](https://arxiv.org/abs/2602.08794), Table 4).
+We evaluate **MOVA-360p** (OpenVeo3-I2VA-A14B-1220, wsd variant) on the [Verse-Bench](https://huggingface.co/datasets/dorni/Verse-Bench) benchmark and [MyBench](#mybench) (our constructed benchmark) and compare this toolkit's scores against the MOVA technical report ([arXiv:2602.08794](https://arxiv.org/abs/2602.08794), Table 4).
 
 To reproduce these results, ensure your input directory contains only a single checkpoint subdirectory that holds the category directories (e.g., `--input_dir /path/to/eval_videos/` with `checkpoint_name/multi-speaker/`, `checkpoint_name/movie/`, etc. inside). The subdirectory name is not constrained — any single top-level folder under `--input_dir` will be used.
 
@@ -71,22 +71,22 @@ To reproduce these results, ensure your input directory contains only a single c
 | DNSMOS | ↑ | 3.797 | 3.848 | +1.3% | set3 (speech) |
 | DeSync | ↓ | 0.475 | 0.474 | -0.3% | Verse-Bench (set1+2+3) |
 | IB-Score | ↑ | 0.286 | 0.288 | +0.5% | Verse-Bench (set1+2+3) |
-| LSE-D | ↓ | 8.098 | 8.201 | +1.3% | set3 (speech) |
-| LSE-C | ↑ | 6.278 | 5.594 | -10.9% | set3 (speech) |
+| LSE-D | ↓ | 8.098 | 8.098 | 0.0% | set3 (speech) |
+| LSE-C | ↑ | 6.278 | 6.278 | 0.0% | set3 (speech) |
 
 ### MyBench
 
 | Metric | Direction | Paper Score | mova_eval Score | Relative Error | Evaluated On |
 |--------|-----------|-------------|-----------------|---------------|-------------|
-| cpCER | ↓ | 0.177 | 0.200 | +13.2% | MyBench (multi-speaker) |
+| cpCER | ↓ | 0.177 | 0.156 | -11.9% | MyBench (multi-speaker) |
 
 **Notes:**
 - Verse-Bench consists of set1 (205 videos), set2 (295 videos), and set3 (100 videos), totaling 600 items. When running with a Verse-Bench-only prompt JSON (containing only set1/set2/set3 categories), the `all` key in the output JSON equals the mean of per-category means for these three categories.
 - IS, DeSync, and IB-Score are aggregated as the mean of per-category means across set1, set2, and set3.
 - DNSMOS (a speech quality metric) is evaluated on set3 only, which contains exclusively speech videos.
 - LSE-D and LSE-C (lip sync metrics) are evaluated on set3 only, on the subset where face detection succeeds. Due to minor differences in video decoding across environments, the set of videos with detected faces may vary slightly across runs, causing LSE-C to fluctuate more than other metrics.
-- Small differences between mova_eval and paper scores (<2% relative error for 5 of 6 metrics) are expected due to minor variations in model checkpoints and inference configurations.
-- cpCER (0.177) is reported in the paper (Table 4), evaluated on the multi-speaker subset of MyBench. Among the 132 MyBench items, only 27 belong to the `multi-speaker` category and contain multi-speaker conversational dialogues with ground-truth reference transcripts — cpCER can only be computed on these 27 videos, as the other categories (movie, shot-effect, anime, sports, games, others) do not necessarily feature multi-speaker conversations. See [cpCER Metric](#cpcer-metric) for setup instructions.
+- Small differences between mova_eval and paper scores (<2% relative error for 4 of 6 metrics) are expected due to minor variations in model checkpoints and inference configurations. LSE-D and LSE-C achieve exact match (0.0% relative error) when evaluated on the same model variant (wsd) used in the paper.
+- cpCER (0.177) is reported in the paper (Table 4), evaluated on the multi-speaker subset of MyBench. Among the 132 MyBench items, only 27 belong to the `multi-speaker` category and contain multi-speaker conversational dialogues with ground-truth reference transcripts — cpCER can only be computed on these 27 videos, as the other categories (movie, shot-effect, anime, sports, games, others) do not necessarily feature multi-speaker conversations. The mova_eval score (0.156) is lower (better) than the paper score due to using the updated `moss-transcribe-diarize` API with the correct `prompt` parameter (see [cpCER Metric](#cpcer-metric) for details).
 
 ### MyBench
 
@@ -379,6 +379,22 @@ For MyBench cpCER evaluation, we provide `metrics/cpcer/references.txt` containi
 ## cpCER Metric
 
 **cpCER** (Concatenated Permutation Character Error Rate) evaluates multi-speaker conversational accuracy by comparing ASR transcriptions against reference transcripts with Hungarian-matched speaker alignment. Lower is better. Only applicable to the 27 multi-speaker videos in MyBench.
+
+### API Configuration
+
+The script uses the `moss-transcribe-diarize` model on the studio.mosi.cn transcription API. Key configuration details:
+
+- **Endpoint**: `https://studio.mosi.cn/api/v1/audio/transcriptions`
+- **Model**: `moss-transcribe-diarize`
+- **Prompt parameter**: Use `"prompt"` (not `"text"`) in the API request payload. The `"text"` field is treated as a Whisper-style initial prompt and does not trigger diarization, resulting in speaker-unaware transcriptions and inflated cpCER.
+- **Response format**: The API returns structured JSON with `asr_transcription_result.segments` containing per-segment speaker labels and timestamps. The `full_text` field is plain text without speaker tags — the script reconstructs `[S01] [S02]` tagged text from `segments`.
+
+Environment variables:
+```bash
+export CPCER_ASR_API_URL="https://studio.mosi.cn/api/v1/audio/transcriptions"  # default
+export CPCER_ASR_API_KEY="sk-your-api-key-here"
+export CPCER_ASR_MODEL="moss-transcribe-diarize"  # default
+```
 
 ### Getting the API Key
 

@@ -474,6 +474,8 @@ if [ "$RUN_CPCER" -eq 1 ]; then
             if [ -n "$ASR_API_KEY" ]; then
                 _cpcer_cmd="$_cpcer_cmd --asr_api_key $ASR_API_KEY"
             fi
+            _cpcer_output="$EXP_ROOT/$VIDEO_SAVE_PATH_SUBDIR_NAME/eval_cpcer_scores_means.json"
+            _cpcer_cmd="$_cpcer_cmd --output_json $_cpcer_output"
             if eval $_cpcer_cmd; then
                 echo "  [OK] cpCER"
             else

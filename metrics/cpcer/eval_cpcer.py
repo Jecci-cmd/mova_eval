@@ -56,6 +56,10 @@ DEFAULT_MODEL = os.environ.get(
     "moss-transcribe-diarize"
 )
 
+FIXED_PROMPT = (
+    "转录为文本，使用 [S01] [S02] [MULTI]等说话人标签。"
+)
+
 MAX_AUDIO_DURATION = 30  # seconds
 TARGET_SAMPLE_RATE = 16000
 
@@ -112,17 +116,16 @@ def file_to_data_uri(file_path: str) -> str:
 
 
 def call_remote_asr(audio_data_uri: str, api_url: str, api_key: str, model: str) -> str:
-    """Call MOSS Transcribe Diarize API and return formatted prediction text.
-
-    The API returns structured segments with speaker tags and timestamps.
-    We convert segments to the format: [S01] text [S02] text ...
-    """
+    """Call MOSS Transcribe Diarize API and return formatted prediction text."""
     payload = {
+        "prompt": FIXED_PROMPT,
         "model": model,
         "audio_data": audio_data_uri,
         "sampling_params": {
             "max_new_tokens": 1024,
             "temperature": 0.0,
+            "top_k": 20,
+            "top_p": 1.0,
         },
     }
 
@@ -153,28 +156,31 @@ def call_remote_asr(audio_data_uri: str, api_url: str, api_key: str, model: str)
 
     data = resp.json()
 
-    # Parse structured response from MOSS Transcribe Diarize
-    asr_result = data.get("asr_transcription_result", {})
-    segments = asr_result.get("segments", [])
-
-    if segments:
-        # Build prediction from structured segments: [S01] text [S02] text
-        parts = []
-        for seg in segments:
-            speaker = seg.get("speaker", "")
-            text = seg.get("text", "").strip()
-            if speaker and text:
-                # Normalize speaker tag: S01 -> [S01]
-                if not speaker.startswith("["):
-                    speaker = f"[{speaker}]"
-                parts.append(f"{speaker} {text}")
-        return " ".join(parts)
-
-    # Fallback: try raw text fields
+    # Fallback: try raw text fields (same as original eval_cpcer_check.py)
     for k in ("text", "result", "transcription", "output", "generated_text"):
-        if k in data and isinstance(data[k], str):
+        if k in data and isinstance(data[k], str) and ("[S0" in data[k] or "[S1" in data[k]):
             return data[k]
 
+    # Structured response from studio.mosi.cn API: reconstruct with speaker tags from segments
+    asr_result = data.get("asr_transcription_result", {})
+    segments = asr_result.get("segments", [])
+    if segments:
+        parts = []
+        for seg in segments:
+            spk = seg.get("speaker", "S01")
+            # Normalize speaker tag format: S1 -> S01, S02 stays S02
+            spk_num = re.search(r'S(\d+)', spk)
+            if spk_num:
+                spk_tag = f"[S{int(spk_num.group(1)):02d}]"
+            else:
+                spk_tag = f"[{spk}]"
+            text = seg.get("text", "").strip()
+            if text:
+                parts.append(f"{spk_tag} {text}")
+        if parts:
+            return " ".join(parts)
+
+    # Last fallback: plain full_text without speaker tags
     full_text = asr_result.get("full_text", "")
     if full_text:
         return full_text
@@ -254,6 +260,8 @@ def main():
                         help="ASR API key (overrides CPCER_ASR_API_KEY env var)")
     parser.add_argument("--asr_model", type=str, default=None,
                         help="ASR model name (overrides CPCER_ASR_MODEL env var)")
+    parser.add_argument("--output_json", type=str, default=None,
+                        help="Path to save results as JSON (for run_eval.sh --resume support)")
 
     args = parser.parse_args()
 
@@ -320,6 +328,26 @@ def main():
     print("\n==============================")
     print(f"Final cpCER (ALL): {final_score:.4f}%")
     print("==============================")
+
+    # Save results to JSON if requested (for run_eval.sh --resume support)
+    if args.output_json:
+        output_data = {
+            "cpCER": {
+                "multi-speaker": final_score,
+            },
+            "per_sample": [
+                {
+                    "idx": s["idx"],
+                    "video": os.path.basename(s["video"]),
+                    "cpcer": s["cpcer"],
+                }
+                for s in sample_scores
+            ],
+        }
+        os.makedirs(os.path.dirname(os.path.abspath(args.output_json)), exist_ok=True)
+        with open(args.output_json, "w", encoding="utf-8") as f:
+            json.dump(output_data, f, ensure_ascii=False, indent=2)
+        print(f"Results saved to {args.output_json}")
 
 
 if __name__ == "__main__":
