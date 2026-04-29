@@ -67,12 +67,14 @@ To reproduce these results, ensure your input directory contains only a single c
 
 | Metric | Direction | Paper Score | mova_eval Score | Relative Error | Evaluated On |
 |--------|-----------|-------------|-----------------|---------------|-------------|
-| IS | ↑ | 4.269 | 4.344 | +1.8% | Verse-Bench (set1+2+3) |
-| DNSMOS | ↑ | 3.797 | 3.848 | +1.3% | set3 (speech) |
-| DeSync | ↓ | 0.475 | 0.474 | -0.3% | Verse-Bench (set1+2+3) |
-| IB-Score | ↑ | 0.286 | 0.288 | +0.5% | Verse-Bench (set1+2+3) |
+| IS | ↑ | 4.269 | 4.269 | +0.0% | Verse-Bench (set1+2+3) |
+| DNSMOS | ↑ | 3.797 | 3.798 | +0.0% | set3 (speech) |
+| DeSync | ↓ | 0.475 | 0.481 | +1.3% | Verse-Bench (set1+2+3) |
+| IB-Score | ↑ | 0.286 | 0.288 | +0.6% | Verse-Bench (set1+2+3) |
 | LSE-D | ↓ | 8.098 | 8.098 | 0.0% | set3 (speech) |
 | LSE-C | ↑ | 6.278 | 6.278 | 0.0% | set3 (speech) |
+| AV-Align | ↑ | 0.238 | 0.238 | +0.0% | Verse-Bench (set1+2+3) |
+| CLAP | ↑ | 0.268 | 0.268 | +0.0% | Verse-Bench (set1+2+3) |
 
 ### MyBench
 
@@ -85,7 +87,6 @@ To reproduce these results, ensure your input directory contains only a single c
 - IS, DeSync, and IB-Score are aggregated as the mean of per-category means across set1, set2, and set3.
 - DNSMOS (a speech quality metric) is evaluated on set3 only, which contains exclusively speech videos.
 - **LSE-D and LSE-C**: The paper-reported LSE-D/LSE-C scores are derived from the dedicated evaluation pipeline (i.e., the model variant and inference configuration used for benchmarking), rather than the Arena deployment. The Arena inference server employs a different production configuration optimized for serving, which may yield slightly different video outputs and thus different lip-sync scores. Since mova_eval replicates the evaluation pipeline, LSE-D and LSE-C achieve exact match (0.0% relative error) with the paper.
-- Small differences between mova_eval and paper scores (<2% relative error for 4 of 6 metrics) are expected due to minor variations in model checkpoints and inference configurations.
 - **cpCER**: The cpCER score reported in the paper (0.177, Table 4) was measured using an internal beta version of the MOSS Transcribe Diarize (MTD) model. The publicly released MTD version adopted in this toolkit produces improved speaker diarization, yielding a lower (better) cpCER of 0.156. This discrepancy is therefore attributable to the ASR model version difference rather than evaluation methodology. Among the 132 MyBench items, only 27 belong to the `multi-speaker` category and contain multi-speaker conversational dialogues with ground-truth reference transcripts — cpCER can only be computed on these 27 videos, as the other categories (movie, shot-effect, anime, sports, games, others) do not necessarily feature multi-speaker conversations.
 
 ### MyBench
