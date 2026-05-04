@@ -69,8 +69,8 @@ To reproduce these results, ensure your input directory contains only a single c
 |--------|-----------|-------------|-----------------|---------------|-------------|
 | IS | ↑ | 4.269 | 4.269 | +0.0% | Verse-Bench (set1+2+3) |
 | DNSMOS | ↑ | 3.797 | 3.798 | +0.0% | set3 (speech) |
-| DeSync | ↓ | 0.475 | 0.481 | +1.3% | Verse-Bench (set1+2+3) |
-| IB-Score | ↑ | 0.286 | 0.288 | +0.6% | Verse-Bench (set1+2+3) |
+| DeSync | ↓ | 0.475 | 0.475 | +0.0% | Verse-Bench (set1+2+3) |
+| IB-Score | ↑ | 0.286 | 0.286 | +0.0% | Verse-Bench (set1+2+3) |
 | LSE-D | ↓ | 8.098 | 8.098 | 0.0% | set3 (speech) |
 | LSE-C | ↑ | 6.278 | 6.278 | 0.0% | set3 (speech) |
 | AV-Align | ↑ | 0.238 | 0.238 | +0.0% | Verse-Bench (set1+2+3) |
@@ -200,6 +200,8 @@ This creates:
 |---|---|---|
 | `mova_eval_visual` | VideoReward | `envs/requirements_visual.txt` |
 | `mova_eval_av` | AV Quality + Lip Sync | `envs/requirements_av.txt` |
+
+> ⚠️ **DeSync metric requires torio decoder**: The `mova_eval_av` environment must use `torchaudio<2.9.0` to ensure `torio.io.StreamingMediaDecoder` is available. If `torchaudio>=2.9.0` is installed, the DeSync metric falls back to the `decord` decoder, which produces inconsistent scores. The `requirements_av.txt` file enforces this version constraint.
 | `mova_eval_audio` | Audio IS + CLAP | `envs/requirements_audio.txt` |
 | `mova_eval_dnsmos` | DNSMOS + Audio Amplitude | `envs/requirements_dnsmos.txt` |
 | `mova_eval_cpcer` | cpCER | `envs/requirements_cpcer.txt` |

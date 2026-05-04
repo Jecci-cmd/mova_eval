@@ -317,7 +317,7 @@ if [ "$RUN_AV_QUALITY" -eq 1 ]; then
                 --prompt_meta_json "$PROMPT_META_JSON" \
                 --video_save_path_subdir_name "$VIDEO_SAVE_PATH_SUBDIR_NAME" \
                 --dover_opt "$_dover_opt" \
-                --duration "$VIDEO_SECOND"; then
+                --duration "$(python3 -c "print(${VIDEO_SECOND} - 0.1)")"; then
             echo "  [OK] AV Quality"
         else
             echo "  [FAILED] AV Quality"

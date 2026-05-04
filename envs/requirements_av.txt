@@ -11,7 +11,10 @@
 # Core
 torch>=2.3.0
 torchvision>=0.18.0
-torchaudio>=2.3.0
+torchaudio>=2.3.0,<2.9.0
+# IMPORTANT: torio.io.StreamingMediaDecoder (bundled with torchaudio<2.9) is required for
+# DeSync metric. torchaudio>=2.9 removes torio, causing fallback to decord decoder which
+# produces inconsistent DeSync scores.
 numpy>=1.24.0
 tqdm>=4.65.0
 
