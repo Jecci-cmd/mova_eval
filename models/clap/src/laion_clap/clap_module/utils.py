@@ -172,7 +172,7 @@ def get_tar_path_from_txts(txt_path, islocal, proportion=1):
             lines = [
                 lines[i]
                 .split("\n")[0]
-                .replace("pipe:aws s3 cp s3://s-laion-audio/", os.environ.get("AUDIO_CLIP_LOCAL_DIR", "/mnt/audio_clip/"))
+                .replace("pipe:aws s3 cp s3://s-laion-audio/", os.environ.get("AUDIO_CLIP_LOCAL_DIR", ""))
                 for i in range(len(lines))
             ]
         else:
