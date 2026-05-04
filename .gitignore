@@ -8,6 +8,7 @@ build/
 
 # Model checkpoints and weights (download via scripts/download_weights.sh)
 *.pth
+*.pth.bak
 *.pt
 *.onnx
 *.bin
@@ -18,8 +19,8 @@ build/
 *.model
 !metrics/dnsmos/DNSMOS/*.onnx
 !metrics/dnsmos/pDNSMOS/*.onnx
-# Roberta-base model weight (needed by CLAP, tracked via Git LFS)
-!models/roberta-base/pytorch_model.bin
+# Roberta-base model weight (download via scripts/download_weights.sh)
+# models/roberta-base/pytorch_model.bin
 
 # Core dumps
 core.*
