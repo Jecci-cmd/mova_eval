@@ -8,5 +8,13 @@ version = "0.1.0"
 description = "Audio-visual quality metrics (DeSync, IB-Score, AV-Align)"
 requires-python = ">=3.9"
 
-[tool.setuptools.packages.find]
-include = ["av_bench*"]
+[tool.setuptools]
+package-dir = {"av_bench" = "."}
+packages = [
+    "av_bench",
+    "av_bench.data",
+    "av_bench.metrics",
+    "av_bench.panns",
+    "av_bench.synchformer",
+    "av_bench.synchformer.hf_src",
+]
