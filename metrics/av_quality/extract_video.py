@@ -1,6 +1,18 @@
 import logging
 import os
+import sys
 from pathlib import Path
+
+_AV_QUALITY_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _AV_QUALITY_DIR.parents[1]
+for _path in (
+    _AV_QUALITY_DIR,
+    _REPO_ROOT / "models" / "imagebind",
+    _REPO_ROOT / "models" / "pytorchvideo",
+    _REPO_ROOT / "models" / "dover",
+):
+    if _path.exists() and str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
 import torch
 from colorlog import ColoredFormatter

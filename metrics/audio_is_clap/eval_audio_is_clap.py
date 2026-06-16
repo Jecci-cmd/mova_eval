@@ -2,7 +2,19 @@ import os
 import io
 import json
 import subprocess
+import sys
+from pathlib import Path
 from typing import Dict, List, Tuple
+
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _SCRIPT_DIR.parents[1]
+for _path in (
+    _SCRIPT_DIR,
+    _REPO_ROOT / "models" / "clap" / "src",
+    _REPO_ROOT / "models" / "clap" / "src" / "laion_clap",
+):
+    if _path.exists() and str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
 import numpy as np
 import torch
